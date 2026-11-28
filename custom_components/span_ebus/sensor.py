@@ -80,6 +80,7 @@ from .span_client.local.model import DerivedRow, Presence, Row, Scope, Snapshot,
 from .span_client.models import NodeKind, PropertySpec
 from .topology import cloud_panel_fed, feeds_panel_attrs
 from .transport import SpanTransportManager
+from .trip_entities import SpanMonitoredCircuitsSensor
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -132,6 +133,8 @@ async def async_setup_entry(
     if runtime.transport is not None:
         transport = runtime.transport
         async_add_entities([SpanTransportSensor(entry, transport)])
+        if runtime.trips is not None:
+            async_add_entities([SpanMonitoredCircuitsSensor(entry, runtime.trips)])
         # A cloud entry linked to its panel keeps some cloud entities; a
         # stand-in shows a local row's value in place of that row's own entity.
         kept = kept_cloud_entries(hass, entry, "sensor")

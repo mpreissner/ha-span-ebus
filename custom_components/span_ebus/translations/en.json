@@ -156,7 +156,8 @@
         "menu_options": {
           "transport": "Connection",
           "topology": "Topology",
-          "controls": "Controls"
+          "controls": "Controls",
+          "trips": "Breaker trip monitor"
         }
       },
       "transport": {
@@ -268,6 +269,22 @@
           "relay_override": "These circuits feed a battery or solar inverter, so their switches are unavailable by default. Opening one can cut a battery or solar supply. Tick a circuit only if you understand the effect.",
           "islanding_control": "Adds a control that tells the panel the grid is up, or clears that. It is only available while the battery cannot report the grid state itself. Asserting the wrong state can affect how the panel sheds circuits."
         }
+      },
+      "trips": {
+        "title": "Breaker trip monitor",
+        "description": "The panel doesn't report a tripped breaker, so a trip is inferred: a circuit that was drawing power drops to zero and stays there.\n\nCircuits with a steady idle load are monitored, judged on at least a week of history. Others, such as a disposal or dryer, are not: the **Monitored circuits** sensor lists which. A load that switches itself fully off looks like a trip, so set it to never monitor.\n\nThis is a convenience, not a safety device. Saving reloads the panel.",
+        "data": {
+          "trip_monitor": "Monitor for breaker trips",
+          "trip_targets": "Send alerts to",
+          "trip_hold": "Seconds at zero before alerting",
+          "trip_always": "Always monitor",
+          "trip_never": "Never monitor",
+          "trip_critical": "Critical circuits"
+        },
+        "data_description": {
+          "trip_targets": "With none chosen, only the sensors show a possible trip.",
+          "trip_critical": "A trip on one of these sounds through silent mode on phones picked above as notify.mobile_app_ actions. Other notifiers get a normal message. Choosing a circuit here doesn't make it monitored: use Always monitor for that."
+        }
       }
     },
     "error": {
@@ -300,7 +317,8 @@
       "unknown": "Unexpected error.",
       "link_other_panel": "The panel at that address is another panel on this SPAN account, not the one this entry runs. Check the address.",
       "link_nothing_matched": "None of this account's entities match the local panel, so nothing was changed. Check that this is the right panel.",
-      "controls_unavailable": "Connect to the panel first: the controls are built from what it reports."
+      "controls_unavailable": "Connect to the panel first: the controls are built from what it reports.",
+      "trips_unavailable": "The panel hasn't been read yet. Try again once it is connected."
     },
     "progress": {
       "link_check": "Reading the panel and matching its circuits. This takes up to 20 seconds."
@@ -403,6 +421,16 @@
         "fallback_only_local": "{count} that only your SPAN account provides; with local only they never update",
         "more": "…and {count} more"
       }
+    },
+    "trip_message": {
+      "options": {
+        "trip_title": "Possible breaker trip",
+        "trip": "{circuit} lost its load at {time}. Check the breaker.",
+        "trips_title": "Possible breaker trips",
+        "trips": "{count} circuits lost their load at {time}: {circuits}.",
+        "restored_title": "Circuit restored",
+        "restored": "{circuits}: power is back."
+      }
     }
   },
   "entity": {
@@ -439,6 +467,9 @@
       },
       "evse_derived_panel_link": {
         "name": "Panel link"
+      },
+      "possible_trip": {
+        "name": "{circuit} possible trip"
       }
     },
     "button": {
@@ -667,6 +698,9 @@
       },
       "battery_energy": {
         "name": "Battery energy"
+      },
+      "monitored_circuits": {
+        "name": "Monitored circuits"
       }
     },
     "select": {

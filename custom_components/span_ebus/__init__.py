@@ -17,7 +17,7 @@ from homeassistant.helpers import issue_registry as ir
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers.typing import ConfigType
 
-from . import backfill, energy_step, legacy_repair
+from . import backfill, energy_step, legacy_repair, trip_monitor
 from .const import (
     CLOUD_DATA_KEYS,
     CLOUD_OPTION_KEYS,
@@ -54,9 +54,10 @@ from .span_client.backend import (
 )
 from .span_client.backfill import should_run as backfill_wanted
 from .span_client.link import migration_ok
-from .span_client.local import model, onboard
+from .span_client.local import model, onboard, trips
 from .span_client.local.health import Mode
 from .transport import SpanTransportManager, fallback_issue_id, local_tree_store
+from .trip_monitor import TripMonitor
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -222,6 +223,11 @@ async def async_setup_entry(hass: HomeAssistant, entry: SpanConfigEntry) -> bool
         await runtime.energy_step.async_start()
         # Before the platforms: the integrated rows report gaps to it as they restore.
         await _start_backfill(hass, entry, runtime)
+        if entry.options.get(trips.ENABLED):
+            runtime.trips = TripMonitor(hass, entry, runtime.transport)
+            await runtime.trips.async_start()
+        else:
+            await trip_monitor.async_remove(hass, entry.entry_id)
         await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
         # Old cloud entities nothing local feeds: offer to remove them.
         legacy_repair.async_check(hass, entry)
@@ -324,6 +330,8 @@ async def async_unload_entry(hass: HomeAssistant, entry: SpanConfigEntry) -> boo
     # Before the token file is discarded: a fetch in flight may refresh it.
     if runtime.backfill is not None:
         await runtime.backfill.async_stop()
+    if runtime.trips is not None:
+        await runtime.trips.async_stop()
     # The transport goes first: a failover in flight would otherwise add cloud
     # coordinators, and entities, to platforms that are being taken down.
     if runtime.transport is not None:
@@ -380,6 +388,7 @@ async def async_remove_entry(hass: HomeAssistant, entry: SpanConfigEntry) -> Non
         )
     await energy_step.async_remove(hass, entry.entry_id)
     await backfill.async_remove(hass, entry.entry_id)
+    await trip_monitor.async_remove(hass, entry.entry_id)
     await energy_store(hass, entry.entry_id).async_remove()
     await local_tree_store(hass, entry.entry_id).async_remove()
     storage = Path(hass.config.path(".storage"))

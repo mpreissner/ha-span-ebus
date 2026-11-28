@@ -278,6 +278,38 @@ chooses how Home Assistant reaches a panel added over its local API:
 - **Local only:** your SPAN account is removed from Home Assistant for this
   panel. There is no failover and no backfill. Entities and their history stay.
 
+## Breaker trip monitor (local panels)
+
+**Configure → Breaker trip monitor** alerts you when a circuit that normally
+draws some power drops to zero and stays there. It is off until you turn it on.
+
+The panel doesn't report a tripped breaker (the relay stays closed), so a trip
+is **inferred**:
+
+- A circuit is monitored when its last 90 days of statistics (at least a week)
+  show a steady idle load of 3 W or more. You can force any circuit in or out.
+  The **Monitored circuits** sensor lists what is covered and why the rest
+  isn't.
+- After 10 seconds at zero (5 to 300), **{circuit} possible trip** turns on and
+  the notifiers you picked get a message. It clears after 10 seconds of power.
+- Alerts that open within a few seconds of each other share one message.
+- A trip on a circuit listed under **Critical circuits** sounds through silent
+  mode. This needs the companion app's `notify.mobile_app_…` action picked as a
+  notifier; groups and notify entities send it normally. Allow critical alerts
+  when iOS asks, and check your Do Not Disturb settings on Android. A critical
+  circuit still has to be monitored: add it to **Always monitor** if it isn't.
+
+Limitations, and why this is a convenience, **not a safety device**:
+
+- Circuits without a steady idle load, such as a disposal or dryer, aren't
+  covered.
+- A load that switches itself fully off looks like a trip. Set it to never
+  monitor.
+- A trip while Home Assistant or the local connection is down isn't detected
+  afterwards. Nothing is watched while readings come from the cloud.
+- Alerts need Home Assistant and its notification path to have power and
+  network.
+
 ## Several panels
 
 A panel's "grid" readings are power and energy into the panel at its lugs. On a

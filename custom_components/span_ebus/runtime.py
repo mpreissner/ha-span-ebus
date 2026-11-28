@@ -12,6 +12,7 @@ if TYPE_CHECKING:
     from .coordinator import SpanCloudCoordinator
     from .energy_step import EnergyStepTracker
     from .transport import SpanTransportManager
+    from .trip_monitor import TripMonitor
 
 CoordinatorHook = Callable[["SpanCloudCoordinator"], None]
 
@@ -29,6 +30,7 @@ class SpanRuntime:
     transport: SpanTransportManager | None = None
     energy_step: EnergyStepTracker | None = None
     backfill: GapBackfill | None = None
+    trips: TripMonitor | None = None
     hooks: list[CoordinatorHook] = field(default_factory=list)
     # One leg-balance press at a time; the action doesn't take it.
     leg_balance_lock: asyncio.Lock = field(default_factory=asyncio.Lock)

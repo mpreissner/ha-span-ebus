@@ -13,6 +13,7 @@ from . import SpanConfigEntry
 from .local_entity import PRESENTATION, SpanLocalEntity, async_setup_local
 from .span_client.local.model import Row
 from .transport import SpanTransportManager
+from .trip_entities import async_setup_trips
 
 
 async def async_setup_entry(
@@ -21,6 +22,8 @@ async def async_setup_entry(
     async_add_entities: AddEntitiesCallback,
 ) -> None:
     transport = entry.runtime_data.transport
+    if entry.runtime_data.trips is not None:
+        async_setup_trips(entry, entry.runtime_data.trips, async_add_entities)
     if transport is not None:
         async_setup_local(
             entry, transport, async_add_entities, "binary_sensor", SpanLocalBinarySensor
