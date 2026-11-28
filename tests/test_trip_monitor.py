@@ -56,7 +56,11 @@ def clock(hold=10, **kwargs) -> Clock:
         ([27.0] * 167, trips.Reason.LEARNING),
         ([27.0] * 168, trips.Reason.QUALIFIES),
         ([3.0] * 200, trips.Reason.QUALIFIES),
-        ([2.9] * 200, trips.Reason.IDLE_TOO_LOW),
+        ([2.9] * 200, trips.Reason.SUGGESTED),
+        ([1.0] * 200, trips.Reason.SUGGESTED),
+        ([0.9] * 200, trips.Reason.IDLE_TOO_LOW),
+        ([0.0] * 5 + [2.0] * 195, trips.Reason.IDLE_TOO_LOW),
+        ([-1.3] * 200, trips.Reason.IDLE_TOO_LOW),  # swings below zero
         ([0.0] * 4 + [27.0] * 196, trips.Reason.QUALIFIES),
         ([0.0] * 5 + [27.0] * 195, trips.Reason.OFTEN_ZERO),
     ],
@@ -82,6 +86,25 @@ def test_overrides_and_open_alerts():
     }
     assert [v.monitored for v in verdicts.values()] == [True, True, False, True]
     assert verdicts["d"].idle_w == 12.0
+
+
+def test_history_note_lists_monitored_and_suggested():
+    verdicts = trips.choose(
+        ["a", "b", "c", "d"],
+        {"a": [27.0] * 200, "b": [1.9] * 200, "c": [0.0] * 200, "d": [5.0]},
+    )
+    assert not verdicts["b"].monitored  # suggested, never added by itself
+    names = {"a": "Den", "b": "Hall", "c": "Shed", "d": "Loft"}
+    note = trips.history_note(trips.NOTES, verdicts, names)
+    assert "**Monitored (1):** Den" in note
+    assert "**Suggested for Always monitor (1):** Hall, about 1.9 W" in note
+    assert "not judged yet: 1." in note
+    assert "Shed" not in note
+
+
+def test_history_note_without_suggestions_or_history():
+    assert trips.history_note(trips.NOTES, {}, {}) == trips.NOTES["no_suggested"]
+    assert trips.history_note(trips.NOTES, None, {"a": "Den"}) == trips.NOTES["unavailable"]
 
 
 def test_candidates_are_breaker_fed_loads():
@@ -282,7 +305,9 @@ def test_messages():
 def test_strings_match_the_code(name):
     strings = json.loads((ROOT / name).read_text())
     assert strings["selector"]["trip_message"]["options"] == trips.MESSAGES
+    assert strings["selector"]["trip_note"]["options"] == trips.NOTES
     step = strings["options"]["step"]["trips"]
+    assert "{history}" in step["description"]
     assert set(step["data"]) == {
         trips.ENABLED,
         trips.TARGETS,

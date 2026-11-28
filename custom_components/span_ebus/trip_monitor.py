@@ -11,7 +11,9 @@ from __future__ import annotations
 import asyncio
 import logging
 import time
+from collections.abc import Mapping
 from datetime import timedelta
+from typing import Any
 
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import CALLBACK_TYPE, HomeAssistant, callback
@@ -31,6 +33,7 @@ from .transport import SpanTransportManager
 _LOGGER = logging.getLogger(__name__)
 
 MESSAGE_SELECTOR = "trip_message"
+NOTE_SELECTOR = "trip_note"
 _POWER_KEY = "meter/active-power"
 _TICK = timedelta(seconds=1)
 _REQUALIFY = timedelta(days=1)
@@ -42,6 +45,62 @@ def _store(hass: HomeAssistant, entry_id: str) -> Store:
 
 async def async_remove(hass: HomeAssistant, entry_id: str) -> None:
     await _store(hass, entry_id).async_remove()
+
+
+async def _async_read_history(
+    hass: HomeAssistant, panel_key: str, circuit_ids: list[str]
+) -> dict[str, list[float] | None]:
+    """Each circuit's hourly minimums; None where its power sensor isn't recorded."""
+    history: dict[str, list[float] | None] = dict.fromkeys(circuit_ids)
+    if not recorder_api.loaded(hass):
+        return history
+    registry = er.async_get(hass)
+    statistic_ids: dict[str, str] = {}
+    for device_id in circuit_ids:
+        uid = model.circuit_uid(panel_key, device_id, _POWER_KEY)
+        entity_id = registry.async_get_entity_id("sensor", DOMAIN, uid)
+        if entity_id and recorder_api.is_recorded(hass, entity_id):
+            statistic_ids[entity_id] = device_id
+    end = dt_util.utcnow()
+    found = await recorder_api.mins(
+        hass, statistic_ids, end - timedelta(days=trips.HISTORY_DAYS), end
+    )
+    for entity_id, device_id in statistic_ids.items():
+        history[device_id] = found.get(entity_id, [])
+    return history
+
+
+async def _async_texts(
+    hass: HomeAssistant, selector: str, english: dict[str, str]
+) -> dict[str, str]:
+    """Text kept as selector options: placeholders and messages aren't translated."""
+    strings = await async_get_translations(hass, hass.config.language, "selector", {DOMAIN})
+    prefix = f"component.{DOMAIN}.selector.{selector}.options."
+    return {key: strings.get(prefix + key, text) for key, text in english.items()}
+
+
+async def async_history_note(
+    hass: HomeAssistant, transport: SpanTransportManager, options: Mapping[str, Any]
+) -> str:
+    """Which circuits the history covers and which it suggests, for the options
+    form. Read when the form opens, whether or not the monitor is on.
+    """
+    circuits = trips.circuit_choices(transport.snapshot, ())
+    verdicts = None
+    if recorder_api.loaded(hass):
+        try:
+            history = await _async_read_history(hass, transport.panel_key, list(circuits))
+        except Exception as err:  # noqa: BLE001 — the form must still open
+            _LOGGER.warning("trip monitor: statistics not read: %s", type(err).__name__)
+        else:
+            verdicts = trips.choose(
+                circuits,
+                history,
+                always=options.get(trips.ALWAYS, ()),
+                never=options.get(trips.NEVER, ()),
+            )
+    texts = await _async_texts(hass, NOTE_SELECTOR, trips.NOTES)
+    return trips.history_note(texts, verdicts, circuits)
 
 
 class TripMonitor:
@@ -129,28 +188,11 @@ class TripMonitor:
     async def _async_read_once(self) -> bool:
         """Read and judge every circuit; True if there are now others to read."""
         circuit_ids = list(trips.candidates(self.transport.snapshot))
-        history: dict[str, list[float] | None] = dict.fromkeys(circuit_ids)
-        if recorder_api.loaded(self._hass):
-            registry = er.async_get(self._hass)
-            statistic_ids: dict[str, str] = {}
-            for device_id in circuit_ids:
-                uid = model.circuit_uid(self.transport.panel_key, device_id, _POWER_KEY)
-                entity_id = registry.async_get_entity_id("sensor", DOMAIN, uid)
-                if entity_id and recorder_api.is_recorded(self._hass, entity_id):
-                    statistic_ids[entity_id] = device_id
-            end = dt_util.utcnow()
-            try:
-                found = await recorder_api.mins(
-                    self._hass,
-                    statistic_ids,
-                    end - timedelta(days=trips.HISTORY_DAYS),
-                    end,
-                )
-            except Exception as err:  # noqa: BLE001 — keep what was read before
-                _LOGGER.warning("trip monitor: statistics not read: %s", type(err).__name__)
-                return False
-            for entity_id, device_id in statistic_ids.items():
-                history[device_id] = found.get(entity_id, [])
+        try:
+            history = await _async_read_history(self._hass, self.transport.panel_key, circuit_ids)
+        except Exception as err:  # noqa: BLE001 — keep what was read before
+            _LOGGER.warning("trip monitor: statistics not read: %s", type(err).__name__)
+            return False
         self._history = history
         self._rejudge()
         _LOGGER.info(
@@ -258,11 +300,7 @@ class TripMonitor:
     async def _async_send(
         self, opened: bool, group: list[tuple[str, float]], critical: bool
     ) -> None:
-        strings = await async_get_translations(
-            self._hass, self._hass.config.language, "selector", {DOMAIN}
-        )
-        prefix = f"component.{DOMAIN}.selector.{MESSAGE_SELECTOR}.options."
-        texts = {key: strings.get(prefix + key, text) for key, text in trips.MESSAGES.items()}
+        texts = await _async_texts(self._hass, MESSAGE_SELECTOR, trips.MESSAGES)
         when = dt_util.as_local(dt_util.utc_from_timestamp(min(since for _, since in group)))
         title, body = trips.message(
             texts,
