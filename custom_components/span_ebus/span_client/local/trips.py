@@ -50,6 +50,7 @@ class Reason(StrEnum):
 
     QUALIFIES = "qualifies"
     ALWAYS = "always"
+    SUGGESTED = "suggested"  # rarely zero but under the floor: the user's call
     OPEN_ALERT = "open_alert"
     LEARNING = "learning"
     IDLE_TOO_LOW = "idle_too_low"
@@ -88,9 +89,11 @@ def qualify(hourly_mins: Sequence[float] | None) -> Verdict:
         return Verdict(Reason.LEARNING)
     ordered = sorted(hourly_mins)
     idle = round(ordered[len(ordered) // 2], 1)
+    often_zero = sum(low < ZERO_W for low in ordered) / len(ordered) > MAX_ZERO_SHARE
     if idle < IDLE_FLOOR_W:
-        return Verdict(Reason.IDLE_TOO_LOW, idle)
-    if sum(low < ZERO_W for low in ordered) / len(ordered) > MAX_ZERO_SHARE:
+        suggest = idle >= ZERO_W and not often_zero
+        return Verdict(Reason.SUGGESTED if suggest else Reason.IDLE_TOO_LOW, idle)
+    if often_zero:
         return Verdict(Reason.OFTEN_ZERO, idle)
     return Verdict(Reason.QUALIFIES, idle)
 
@@ -259,6 +262,51 @@ MESSAGES: dict[str, str] = {
     "restored_title": "Circuit restored",
     "restored": "{circuits}: power is back.",
 }
+
+
+# English for the options form's summary of the history. strings.json carries the same.
+NOTES: dict[str, str] = {
+    "monitored": "**Monitored ({count}):** {circuits}",
+    "suggested": (
+        "**Suggested for Always monitor ({count}):** {circuits}\n\n"
+        "These have rarely read zero, but idle below 3 W, so a false alarm is a little more likely."
+    ),
+    "no_suggested": "No other circuits to suggest.",
+    "learning": "Circuits with less than a week of history, not judged yet: {count}.",
+    "unavailable": "Power history couldn't be read, so there are no suggestions.",
+}
+
+
+def history_note(
+    texts: Mapping[str, str], verdicts: Mapping[str, Verdict] | None, names: Mapping[str, str]
+) -> str:
+    """What the history says, for the options form. `names` is id -> label, in the
+    order to list them. `verdicts` is None when the history couldn't be read.
+    """
+    if verdicts is None:
+        return texts["unavailable"]
+    monitored: list[str] = []
+    suggested: list[str] = []
+    learning = 0
+    for device_id, name in names.items():
+        if (verdict := verdicts.get(device_id)) is None:
+            continue
+        if verdict.monitored:
+            monitored.append(name)
+        elif verdict.reason is Reason.SUGGESTED:
+            suggested.append(f"{name}, about {verdict.idle_w:g} W")
+        elif verdict.reason is Reason.LEARNING:
+            learning += 1
+    lines = []
+    if monitored:
+        lines.append(texts["monitored"].format(count=len(monitored), circuits="; ".join(monitored)))
+    if suggested:
+        lines.append(texts["suggested"].format(count=len(suggested), circuits="; ".join(suggested)))
+    else:
+        lines.append(texts["no_suggested"])
+    if learning:
+        lines.append(texts["learning"].format(count=learning))
+    return "\n\n".join(lines)
 
 
 def _critical_data() -> dict[str, Any]:

@@ -53,7 +53,7 @@ from homeassistant.util import dt as dt_util
 from zeroconf import IPVersion, ServiceStateChange
 from zeroconf.asyncio import AsyncServiceBrowser, AsyncServiceInfo
 
-from . import energy_step, legacy_repair, recorder_api
+from . import energy_step, legacy_repair, recorder_api, trip_monitor
 from .const import (
     CLOUD_DATA_KEYS,
     CLOUD_OPTION_KEYS,
@@ -1414,6 +1414,11 @@ class SpanEbusOptionsFlow(_FeedSteps, _LocalRegistration, OptionsFlow):
         return self.async_show_form(
             step_id="trips",
             data_schema=_trips_schema(self.hass, transport.snapshot, entry.options),
+            description_placeholders={
+                "history": await trip_monitor.async_history_note(
+                    self.hass, transport, entry.options
+                )
+            },
         )
 
     async def async_step_panels(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:

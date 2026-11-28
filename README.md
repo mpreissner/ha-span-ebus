@@ -290,6 +290,9 @@ is **inferred**:
   show a steady idle load of 3 W or more. You can force any circuit in or out.
   The **Monitored circuits** sensor lists what is covered and why the rest
   isn't.
+- The options screen shows which circuits are monitored and suggests others for
+  **Always monitor**: ones that idle between 1 and 3 W and have rarely read
+  zero. Nothing is added until you pick it.
 - After 10 seconds at zero (5 to 300), **{circuit} possible trip** turns on and
   the notifiers you picked get a message. It clears after 10 seconds of power.
 - Alerts that open within a few seconds of each other share one message.

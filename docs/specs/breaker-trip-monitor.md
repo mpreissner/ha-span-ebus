@@ -47,6 +47,21 @@ is at least 3 W, and its zero share is at most 2 %.
 The user can override either way per circuit: **always monitor** or **never
 monitor**. Never wins.
 
+### Suggestions
+
+A circuit under the 3 W floor is **suggested** when it has enough history, an
+idle level of at least 1 W and a zero share of at most 2 %. Suggested circuits
+are not monitored until the user adds them to always monitor.
+
+Statistics are used as recorded, without taking absolute values: a circuit that
+swings below zero has negative hourly minimums that hide its passes through
+zero, and must be neither monitored nor suggested.
+
+The options step reads the history when it opens, even while the monitor is off,
+and shows the monitored circuits, the suggested ones with their idle level, and
+how many are still learning. Nothing is preselected. If the history can't be
+read, the form says so and still opens.
+
 ## Detection
 
 Zero means `abs(power) < 1 W`, read from the snapshot, not from the entity.
@@ -123,7 +138,8 @@ With no targets picked, the sensors still work.
   circuit stops being monitored or local data is not shown; an open alert stays
   `on` through a cloud spell.
 - Diagnostic sensor on the panel: "Monitored circuits", the count. Attributes
-  list the monitored circuit names and the others with a reason: `learning`,
+  list the monitored circuit names and the others with a reason: `suggested`,
+  `learning`,
   `idle_too_low`, `often_zero`, `no_history`, `excluded`, plus `critical` and
   `critical_not_monitored`. This is how a user sees what is not covered.
 
@@ -183,7 +199,9 @@ Synthetic values only.
 - Critical: app actions only; a mixed group is critical; restores are not.
 - Both notifier kinds; a failing target; no targets.
 - Options: save, missing target kept, abort when unread.
-- Disabled: no entities, no timers, no statistics reads.
+- Suggestions: the 1 W bound, a negative reading, the form's summary.
+- Disabled: no entities, no timers; statistics are read only when the options
+  step opens.
 
 ## Not in this version
 
