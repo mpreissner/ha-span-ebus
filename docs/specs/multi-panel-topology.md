@@ -127,9 +127,13 @@ Circuit names arrive only once a panel's stream is running, so this step probes
 the site of the chosen upstream panel, and keeps only that panel's circuits:
 
 ```python
-CloudBackend(path, site_device_uuid(entry_uuid, panel.site_id),
-             user_id=user_id, site_id=panel.site_id,
-             panel=panel).probe(timeout=PROBE_TIMEOUT)
+CloudBackend(
+    path,
+    site_device_uuid(entry_uuid, panel.site_id),
+    user_id=user_id,
+    site_id=panel.site_id,
+    panel=panel,
+).probe(timeout=PROBE_TIMEOUT)
 ```
 
 The select lists `schema.circuits()` by name. `probe` returns the first
@@ -155,12 +159,14 @@ Answers go in `entry.options`, keyed by panel:
 CONF_PANELS = "panels"
 CONF_FEEDS = "feeds"
 
-{"panels": ["<panel-a>", "<panel-b>", "<panel-c>"],
- "feeds": {
-    "<panel-a>": {"type": "own_supply"},
-    "<panel-b>": {"type": "lugs", "upstream": "<panel-a>"},
-    "<panel-c>": {"type": "branch", "upstream": "<panel-a>", "circuit": "<circuit-id>"},
-}}
+{
+    "panels": ["<panel-a>", "<panel-b>", "<panel-c>"],
+    "feeds": {
+        "<panel-a>": {"type": "own_supply"},
+        "<panel-b>": {"type": "lugs", "upstream": "<panel-a>"},
+        "<panel-c>": {"type": "branch", "upstream": "<panel-a>", "circuit": "<circuit-id>"},
+    },
+}
 ```
 
 A panel key is the panel's serial, which the device's unique ids already use. A
@@ -205,7 +211,7 @@ The ticked count cannot decide this either, because it changes in the options
 flow. Fix: record which panel owns the entry's identity.
 
 ```python
-CONF_PRIMARY_PANEL = "primary_panel"   # entry.data, set once
+CONF_PRIMARY_PANEL = "primary_panel"  # entry.data, set once
 ```
 
 * First setup with exactly one panel on the account: record it. Existing one-panel
@@ -394,7 +400,7 @@ class PanelInfo:
     site_id: str
     serial: str | None
     model_code: str | None
-    hardware_id: str | None    # the frame and trait resource id, once paired
+    hardware_id: str | None  # the frame and trait resource id, once paired
 
     @property
     def key(self) -> str: ...  # serial, else hardware_id, else site_id

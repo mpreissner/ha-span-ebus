@@ -37,6 +37,9 @@ from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers.selector import (
     BooleanSelector,
+    NumberSelector,
+    NumberSelectorConfig,
+    NumberSelectorMode,
     SelectOptionDict,
     SelectSelector,
     SelectSelectorConfig,
@@ -128,8 +131,9 @@ from .span_client.link import (
     save_options,
     serial_check,
 )
-from .span_client.local import commands, discovery, onboard, tls
+from .span_client.local import commands, discovery, onboard, tls, trips
 from .span_client.local.health import Mode
+from .span_client.local.model import Snapshot
 from .span_client.local.rest import NotFound, SpanLocalError, UnexpectedResponse
 
 if TYPE_CHECKING:
@@ -302,6 +306,53 @@ def _controls_schema(form: commands.ControlsForm) -> vol.Schema:
             BooleanSelector()
         )
     return vol.Schema(fields)
+
+
+def _trips_schema(
+    hass: HomeAssistant, snapshot: Snapshot, options: Mapping[str, Any]
+) -> vol.Schema:
+    keys = (trips.TARGETS, trips.ALWAYS, trips.NEVER, trips.CRITICAL)
+    saved = {key: list(options.get(key, [])) for key in keys}
+    targets = trips.target_choices(
+        hass.services.async_services_for_domain("notify"),
+        {state.entity_id: state.name for state in hass.states.async_all("notify")},
+        saved[trips.TARGETS],
+    )
+    circuits = trips.circuit_choices(
+        snapshot, saved[trips.ALWAYS] + saved[trips.NEVER] + saved[trips.CRITICAL]
+    )
+    return vol.Schema(
+        {
+            vol.Required(trips.ENABLED, default=bool(options.get(trips.ENABLED))): (
+                BooleanSelector()
+            ),
+            _suggested(trips.TARGETS, saved): _multi_dropdown(targets),
+            vol.Required(trips.HOLD, default=trips.hold_seconds(options)): NumberSelector(
+                NumberSelectorConfig(
+                    min=trips.MIN_HOLD,
+                    max=trips.MAX_HOLD,
+                    step=1,
+                    unit_of_measurement="s",
+                    mode=NumberSelectorMode.BOX,
+                )
+            ),
+            _suggested(trips.ALWAYS, saved): _multi_dropdown(circuits),
+            _suggested(trips.NEVER, saved): _multi_dropdown(circuits),
+            _suggested(trips.CRITICAL, saved): _multi_dropdown(circuits),
+        }
+    )
+
+
+def _suggested(key: str, saved: Mapping[str, list[str]]) -> vol.Optional:
+    """Prefilled, with no default: clearing the field must save it empty."""
+    return vol.Optional(key, description={"suggested_value": saved[key]})
+
+
+def _multi_dropdown(choices: dict[str, str]) -> SelectSelector:
+    options = [SelectOptionDict(value=value, label=label) for value, label in choices.items()]
+    return SelectSelector(
+        SelectSelectorConfig(options=options, multiple=True, mode=SelectSelectorMode.DROPDOWN)
+    )
 
 
 def _select(choices: dict[str, str]) -> SelectSelector:
@@ -1320,7 +1371,7 @@ class SpanEbusOptionsFlow(_FeedSteps, _LocalRegistration, OptionsFlow):
     async def async_step_panel(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
         """A local panel's options, with or without the SPAN account as its fallback."""
         return self.async_show_menu(
-            step_id="panel", menu_options=["transport", "topology", "controls"]
+            step_id="panel", menu_options=["transport", "topology", "controls", "trips"]
         )
 
     async def async_step_controls(
@@ -1346,6 +1397,23 @@ class SpanEbusOptionsFlow(_FeedSteps, _LocalRegistration, OptionsFlow):
             step_id="controls",
             data_schema=_controls_schema(form),
             description_placeholders={"hidden": hidden},
+        )
+
+    async def async_step_trips(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
+        """The breaker trip monitor and who it tells. Saving reloads the entry."""
+        entry = self.config_entry
+        runtime = getattr(entry, "runtime_data", None)
+        transport = runtime.transport if runtime is not None else None
+        if transport is None or transport.snapshot.panel is None:
+            return self.async_abort(reason="trips_unavailable")
+        if user_input is not None:
+            options = trips.options_from_form(entry.options, user_input)
+            self.hass.config_entries.async_update_entry(entry, options=options)
+            self.hass.config_entries.async_schedule_reload(entry.entry_id)
+            return self.async_create_entry(data=options)
+        return self.async_show_form(
+            step_id="trips",
+            data_schema=_trips_schema(self.hass, transport.snapshot, entry.options),
         )
 
     async def async_step_panels(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
