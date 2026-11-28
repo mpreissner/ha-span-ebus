@@ -38,17 +38,19 @@ Not in PR 6:
 
 ```python
 class Delivery(StrEnum):
-    ACKED = "acked"        # broker acknowledged the publish
-    UNACKED = "unacked"    # OutcomeUnknown: may or may not have reached the panel
+    ACKED = "acked"  # broker acknowledged the publish
+    UNACKED = "unacked"  # OutcomeUnknown: may or may not have reached the panel
+
 
 class Outcome(StrEnum):
-    CONFIRMED = "confirmed"          # the panel echoed the value within CONFIRM_WINDOW
+    CONFIRMED = "confirmed"  # the panel echoed the value within CONFIRM_WINDOW
     NOT_CONFIRMED = "not_confirmed"  # the window passed, and the panel shows another value
-    SUPERSEDED = "superseded"        # a newer command to the same entity replaced it first
-    UNAVAILABLE = "unavailable"      # the entity went unavailable inside the window
-    REFUSED = "refused"              # a safety rule or option stopped it; nothing was published
-    NOT_SENT = "not_sent"            # local link down or publish failed; nothing reached the broker
-    INVALID = "invalid"              # the value failed validation; nothing was published
+    SUPERSEDED = "superseded"  # a newer command to the same entity replaced it first
+    UNAVAILABLE = "unavailable"  # the entity went unavailable inside the window
+    REFUSED = "refused"  # a safety rule or option stopped it; nothing was published
+    NOT_SENT = "not_sent"  # local link down or publish failed; nothing reached the broker
+    INVALID = "invalid"  # the value failed validation; nothing was published
+
 
 class Control(StrEnum):
     RELAY = "relay"
@@ -57,20 +59,23 @@ class Control(StrEnum):
     EVSE_LIMIT = "evse_limit"
     EVSE_LOCK = "evse_lock"
 
+
 class Refusal(StrEnum):
-    PROTECTED = "protected"            # the user's protected-circuit option
+    PROTECTED = "protected"  # the user's protected-circuit option
     STORAGE_OR_SOLAR = "storage_or_solar"  # model.relay_blocked, no override
-    NOT_OPTED_IN = "not_opted_in"      # islanding control is off in options
-    GATED = "gated"                    # an availability gate failed at call time (islanding, EVSE ceiling)
+    NOT_OPTED_IN = "not_opted_in"  # islanding control is off in options
+    GATED = "gated"  # an availability gate failed at call time (islanding, EVSE ceiling)
+
 
 @dataclass(frozen=True)
 class CommandRecord:
     control: Control
-    requested: str          # the panel's value, as published (e.g. "OPEN", "16")
-    previous: str | None    # what the entity showed before the command
+    requested: str  # the panel's value, as published (e.g. "OPEN", "16")
+    previous: str | None  # what the entity showed before the command
     outcome: Outcome
-    delivery: Delivery | None   # None unless something was published
+    delivery: Delivery | None  # None unless something was published
     refusal: Refusal | None
+
 
 def event_data(entity_id: str, record: CommandRecord) -> dict[str, Any]: ...
 ```

@@ -228,15 +228,16 @@ In `async_setup_entry`, in the `CONF_LOCAL_SERIAL` branch, before the existing
 "no tokens → discard file" check and before the transport is built:
 
 ```python
-if legacy_local_only(entry.data, entry.options):     # pure, in span_client/link.py
+if legacy_local_only(entry.data, entry.options):  # pure, in span_client/link.py
     data, options, minor = cloud_removed_entry(
-        entry.data, feeds.keep_topology(entry.options),
-        data_keys=CLOUD_DATA_KEYS, option_keys=CLOUD_OPTION_KEYS,
+        entry.data,
+        feeds.keep_topology(entry.options),
+        data_keys=CLOUD_DATA_KEYS,
+        option_keys=CLOUD_OPTION_KEYS,
         cloud_stem_key=CONF_CLOUD_STEM,
     )
     options[CONF_TRANSPORT_MODE] = Mode.LOCAL_ONLY.value
-    hass.config_entries.async_update_entry(entry, data=data, options=options,
-                                           minor_version=minor)
+    hass.config_entries.async_update_entry(entry, data=data, options=options, minor_version=minor)
     _LOGGER.info("Removed the unused SPAN account from a local-only panel entry")
 ```
 
@@ -407,9 +408,11 @@ New local option `CONF_TOPOLOGY = "topology"`, outside `CLOUD_OPTION_KEYS`, so i
 cloud remove:
 
 ```python
-{"supply": "own_supply" | "behind_der" | "lugs" | "branch",
- "upstream": "<upstream panel's device serial>",   # lugs/branch, optional
- "spaces": [12, 14]}                               # branch, optional
+{
+    "supply": "own_supply" | "behind_der" | "lugs" | "branch",
+    "upstream": "<upstream panel's device serial>",  # lugs/branch, optional
+    "spaces": [12, 14],  # branch, optional
+}
 ```
 
 The serial sits in options next to the serials already in data. It never goes in a log, an

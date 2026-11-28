@@ -986,7 +986,7 @@ is added on top of the last local value:
     warns and the sum goes down.
 
 ```python
-def expected_step(cloud_last, first_local):          # kWh, pure
+def expected_step(cloud_last, first_local):  # kWh, pure
     return first_local if first_local < 0.9 * cloud_last else first_local - cloud_last
 ```
 

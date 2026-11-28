@@ -130,7 +130,7 @@ class MidFacts:   same shape
 ```python
 @dataclass(frozen=True)
 class DeviceRef:
-    kind: str           # "panel" | "bess" | "pv" | "evse" | "mid" | "remote_ct"
+    kind: str  # "panel" | "bess" | "pv" | "evse" | "mid" | "remote_ct"
     device_id: str | None
     name_hint: str | None  # circuit label for remote CT / multi-EVSE disambiguation
     manufacturer: str | None
