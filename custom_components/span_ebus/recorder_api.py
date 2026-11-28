@@ -125,6 +125,27 @@ async def means(
     return out
 
 
+async def mins(
+    hass: HomeAssistant, statistic_ids: Iterable[str], start: datetime, end: datetime
+) -> dict[str, list[float]]:
+    """Statistic id -> hourly minimum power in W over [start, end), in one read.
+    Ids with no rows are left out.
+    """
+    from homeassistant.components.recorder.statistics import statistics_during_period
+
+    wanted = set(statistic_ids)
+    if not wanted:
+        return {}
+    rows = await _instance(hass).async_add_executor_job(
+        lambda: statistics_during_period(hass, start, end, wanted, "hour", _MEAN_UNITS, {"min"})
+    )
+    out = {
+        statistic_id: [float(row["min"]) for row in found or [] if row.get("min") is not None]
+        for statistic_id, found in rows.items()
+    }
+    return {statistic_id: lows for statistic_id, lows in out.items() if lows}
+
+
 def adjust(hass: HomeAssistant, statistic_id: str, start: datetime, kwh: float) -> None:
     """Queue adding `kwh` to the statistic's sum from `start` on. Not idempotent."""
     _instance(hass).async_adjust_statistics(statistic_id, start, kwh, "kWh")

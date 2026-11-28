@@ -507,6 +507,11 @@ class SpanTransportManager:
 
     # --- the model ----------------------------------------------------------
 
+    @property
+    def received_at(self) -> float | None:
+        """Monotonic time of the newest message from the panel; None before one."""
+        return self._received_at
+
     @callback
     def async_add_model_listener(self, listener: ModelListener) -> CALLBACK_TYPE:
         self._model_listeners.append(listener)

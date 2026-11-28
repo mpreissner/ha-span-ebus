@@ -796,6 +796,7 @@ def test_the_panel_menu():
         "transport": "Connection",
         "topology": "Topology",
         "controls": "Controls",
+        "trips": "Breaker trip monitor",
     }
 
 
