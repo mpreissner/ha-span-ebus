@@ -11,9 +11,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import time
-from collections.abc import Mapping
 from datetime import timedelta
-from typing import Any
 
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import CALLBACK_TYPE, HomeAssistant, callback
@@ -79,28 +77,24 @@ async def _async_texts(
     return {key: strings.get(prefix + key, text) for key, text in english.items()}
 
 
-async def async_history_note(
-    hass: HomeAssistant, transport: SpanTransportManager, options: Mapping[str, Any]
-) -> str:
-    """Which circuits the history covers and which it suggests, for the options
-    form. Read when the form opens, whether or not the monitor is on.
+async def async_note_texts(hass: HomeAssistant) -> dict[str, str]:
+    return await _async_texts(hass, NOTE_SELECTOR, trips.NOTES)
+
+
+async def async_judge(
+    hass: HomeAssistant, transport: SpanTransportManager, circuit_ids: list[str]
+) -> dict[str, trips.Verdict] | None:
+    """What the history alone says of each circuit, for the options form, whether
+    or not the monitor is on. None when it couldn't be read.
     """
-    circuits = trips.circuit_choices(transport.snapshot, ())
-    verdicts = None
-    if recorder_api.loaded(hass):
-        try:
-            history = await _async_read_history(hass, transport.panel_key, list(circuits))
-        except Exception as err:  # noqa: BLE001 — the form must still open
-            _LOGGER.warning("trip monitor: statistics not read: %s", type(err).__name__)
-        else:
-            verdicts = trips.choose(
-                circuits,
-                history,
-                always=options.get(trips.ALWAYS, ()),
-                never=options.get(trips.NEVER, ()),
-            )
-    texts = await _async_texts(hass, NOTE_SELECTOR, trips.NOTES)
-    return trips.history_note(texts, verdicts, circuits)
+    if not recorder_api.loaded(hass):
+        return None
+    try:
+        history = await _async_read_history(hass, transport.panel_key, circuit_ids)
+    except Exception as err:  # noqa: BLE001 — the form must still open
+        _LOGGER.warning("trip monitor: statistics not read: %s", type(err).__name__)
+        return None
+    return trips.choose(circuit_ids, history)
 
 
 class TripMonitor:

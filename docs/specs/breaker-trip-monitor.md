@@ -44,23 +44,18 @@ is at least 3 W, and its zero share is at most 2 %.
 - No recorder, or a power sensor that is not recorded: the circuit does not
   qualify on its own.
 
-The user can override either way per circuit: **always monitor** or **never
-monitor**. Never wins.
+The user can override either way per circuit (see Options). A saved "never"
+wins over everything.
 
 ### Suggestions
 
 A circuit under the 3 W floor is **suggested** when it has enough history, an
 idle level of at least 1 W and a zero share of at most 2 %. Suggested circuits
-are not monitored until the user adds them to always monitor.
+are not monitored until the user enables them.
 
 Statistics are used as recorded, without taking absolute values: a circuit that
 swings below zero has negative hourly minimums that hide its passes through
 zero, and must be neither monitored nor suggested.
-
-The options step reads the history when it opens, even while the monitor is off,
-and shows the monitored circuits, the suggested ones with their idle level, and
-how many are still learning. Nothing is preselected. If the history can't be
-read, the form says so and still opens.
 
 ## Detection
 
@@ -122,9 +117,9 @@ so that it breaks through silent mode:
   unknown data, and `notify.send_message` takes none. This includes a notify
   group that contains a phone.
 - A grouped message is critical if any circuit in it is. "Restored" never is.
-- Marking a circuit critical does not make it monitored, since a load that
-  cycles off would then raise false critical alarms. The "Monitored circuits"
-  sensor lists `critical_not_monitored` circuits.
+- Critical is only ever the user's choice, and includes being monitored. The
+  "Monitored circuits" sensor still lists `critical_not_monitored` circuits, which
+  settings saved by 1.1.0 or 1.2.0b1 can have until the step is saved again.
 - iOS asks the user to allow critical alerts for the app; Android's Do Not
   Disturb behaviour depends on the phone's channel settings.
 
@@ -145,27 +140,49 @@ With no targets picked, the sensors still work.
 
 ## Options
 
-New entry "Breaker trip monitor" in the local panel's options menu:
+New entry "Breaker trip monitor" in the local panel's options menu, in two steps.
+
+**Step 1, the monitor**
 
 | Field | Selector | Default |
 |---|---|---|
 | Monitor for breaker trips | boolean | off |
 | Send alerts to | multi-select of notify actions and notify entities | none |
 | Seconds at zero before alerting | number, 5 to 300 | 10 |
-| Always monitor | multi-select of candidate circuits | none |
-| Never monitor | multi-select of candidate circuits | none |
-| Critical circuits | multi-select of candidate circuits | none |
 
-- A saved target or circuit that is currently missing stays listed and selected.
+With the monitor off, saving ends here and the circuit settings are kept.
+
+**Step 2, the circuits**
+
+One set of radio buttons per candidate circuit, in breaker order: **Disabled**,
+**Enabled**, **Critical (enabled)**. Critical implies enabled.
+
+- Preselected: the saved setting; otherwise Enabled if the history qualifies the
+  circuit, else Disabled. Critical is never preselected on its own.
+- A circuit the history doesn't qualify says why next to its name (suggested with
+  its idle level, still learning, idle load too low, often off, no history).
+- The history is read when the step opens, even if the monitor was off. If it
+  can't be read, the form says so, preselects only saved settings and still opens.
+
+Saving, using the same option keys as before:
+
+- Enabled and Critical are stored in `trip_always` (Critical also in
+  `trip_critical`), so what the screen showed is monitored as soon as the entry
+  reloads, without waiting for the history.
+- Disabled is stored in `trip_never` only if it turns off a circuit that was
+  preselected or qualifies, or was already there. Otherwise nothing is stored and
+  the circuit is monitored once its history qualifies.
+- Settings for circuits not listed (currently missing) are kept.
+- A saved target that is currently missing stays listed and selected.
 - Saving reloads the entry.
 - The step aborts, like Controls, if the panel has not been read yet.
-- The form text states that a trip is inferred, that circuits without a steady
-  idle load are not covered, and that this is not a safety device.
+- The form text states that a trip is inferred and that this is not a safety
+  device.
 
 ## Limitations
 
 - A load that switches itself fully off after drawing power looks like a trip.
-  Use never monitor.
+  Set it to Disabled.
 - A trip while Home Assistant, the panel connection or the network is down is not
   detected afterwards, because the circuit is never armed.
 - Alerts need Home Assistant and its notification path to have power and
@@ -198,9 +215,10 @@ Synthetic values only.
 - Grouping; no repeats; restore after reload.
 - Critical: app actions only; a mixed group is critical; restores are not.
 - Both notifier kinds; a failing target; no targets.
-- Options: save, missing target kept, abort when unread.
-- Suggestions: the 1 W bound, a negative reading, the form's summary.
-- Disabled: no entities, no timers; statistics are read only when the options
+- Options: preselection, saving changed and untouched circuits, missing target
+  kept, abort when unread.
+- Suggestions: the 1 W bound, a negative reading, the label on the form.
+- Disabled: no entities, no timers; statistics are read only when the circuit
   step opens.
 
 ## Not in this version
