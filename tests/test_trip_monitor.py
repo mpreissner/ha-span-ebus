@@ -56,7 +56,11 @@ def clock(hold=10, **kwargs) -> Clock:
         ([27.0] * 167, trips.Reason.LEARNING),
         ([27.0] * 168, trips.Reason.QUALIFIES),
         ([3.0] * 200, trips.Reason.QUALIFIES),
-        ([2.9] * 200, trips.Reason.IDLE_TOO_LOW),
+        ([2.9] * 200, trips.Reason.SUGGESTED),
+        ([1.0] * 200, trips.Reason.SUGGESTED),
+        ([0.9] * 200, trips.Reason.IDLE_TOO_LOW),
+        ([0.0] * 5 + [2.0] * 195, trips.Reason.IDLE_TOO_LOW),
+        ([-1.3] * 200, trips.Reason.IDLE_TOO_LOW),  # swings below zero
         ([0.0] * 4 + [27.0] * 196, trips.Reason.QUALIFIES),
         ([0.0] * 5 + [27.0] * 195, trips.Reason.OFTEN_ZERO),
     ],
@@ -82,6 +86,82 @@ def test_overrides_and_open_alerts():
     }
     assert [v.monitored for v in verdicts.values()] == [True, True, False, True]
     assert verdicts["d"].idle_w == 12.0
+
+
+def _judged():
+    return trips.choose(
+        ["steady", "low", "off", "new"],
+        {"steady": [27.0] * 200, "low": [1.9] * 200, "off": [0.0] * 200, "new": [5.0]},
+    )
+
+
+NAMES = {"steady": "Den", "low": "Hall", "off": "Shed", "new": "Loft"}
+
+
+def test_the_form_preselects_what_the_history_monitors():
+    judged = _judged()
+    modes = trips.circuit_modes(NAMES, judged, {})
+    assert modes == {"steady": "on", "low": "off", "off": "off", "new": "off"}
+    assert trips.circuits_note(trips.NOTES, judged, modes) == (
+        "Circuits selected for monitoring: 1 of 4."
+    )
+    assert list(trips.circuit_fields(trips.NOTES, NAMES, judged)) == [
+        "Den",
+        "Hall — suggested, idles about 1.9 W",
+        "Shed — idle load too low",
+        "Loft — still learning",
+    ]
+
+
+def test_saved_settings_win_over_the_history():
+    options = {trips.ALWAYS: ["low"], trips.NEVER: ["steady"], trips.CRITICAL: ["off", "steady"]}
+    assert trips.circuit_modes(NAMES, _judged(), options) == {
+        "steady": "off",  # never wins
+        "low": "on",
+        "off": "critical",
+        "new": "off",
+    }
+
+
+def test_the_form_without_history():
+    assert set(trips.circuit_modes(NAMES, None, {}).values()) == {"off"}
+    assert list(trips.circuit_fields(trips.NOTES, NAMES, None)) == list(NAMES.values())
+    assert trips.circuits_note(trips.NOTES, None, {}) == trips.NOTES["unavailable"]
+    # Saving it untouched changes nothing about which circuits qualify later.
+    shown = trips.circuit_modes(NAMES, None, {})
+    saved = trips.options_from_circuits({}, shown, shown, None)
+    assert saved == {trips.ALWAYS: [], trips.NEVER: [], trips.CRITICAL: []}
+
+
+def test_circuits_with_the_same_label_get_their_own_field():
+    fields = trips.circuit_fields(trips.NOTES, {"a": "Den", "b": "Den"}, None)
+    assert fields == {"Den": "a", "Den #2": "b"}
+
+
+def test_saving_untouched_keeps_what_was_preselected():
+    judged = _judged()
+    shown = trips.circuit_modes(NAMES, judged, {})
+    saved = trips.options_from_circuits({}, shown, shown, judged)
+    assert saved == {trips.ALWAYS: ["steady"], trips.NEVER: [], trips.CRITICAL: []}
+
+
+def test_saving_changed_circuits():
+    judged = _judged()
+    shown = trips.circuit_modes(NAMES, judged, {})
+    chosen = {"steady": "off", "low": "critical", "off": "on", "new": "off"}
+    options = {trips.ENABLED: True, trips.ALWAYS: ["gone"], trips.CRITICAL: ["gone"]}
+    saved = trips.options_from_circuits(options, chosen, shown, judged)
+    assert saved == {
+        trips.ENABLED: True,
+        trips.ALWAYS: ["gone", "low", "off"],  # a circuit not listed is kept
+        trips.NEVER: ["steady"],
+        trips.CRITICAL: ["gone", "low"],
+    }
+    # Still disabled the next time, and turning a chosen circuit off is recorded.
+    shown = trips.circuit_modes(NAMES, judged, saved)
+    again = trips.options_from_circuits(saved, {**shown, "low": "off"}, shown, judged)
+    assert again[trips.NEVER] == ["low", "steady"]
+    assert again[trips.CRITICAL] == ["gone"]
 
 
 def test_candidates_are_breaker_fed_loads():
@@ -212,9 +292,7 @@ def test_options_from_form():
         trips.ENABLED: True,
         trips.HOLD: 20,
         trips.TARGETS: ["action:phone"],
-        trips.ALWAYS: [],
-        trips.NEVER: [],
-        trips.CRITICAL: [],
+        trips.NEVER: ["x"],  # the circuit lists are the next step's
     }
 
 
@@ -257,11 +335,6 @@ def test_other_notifiers_get_a_normal_message_when_critical(target):
     assert "data" not in trips.service_call(target, "T", "B", critical=True)[1]
 
 
-def test_circuit_choices_keep_a_missing_circuit():
-    choices = trips.circuit_choices(snap(_relay_tree()), ["gone"])
-    assert choices["gone"] == "gone"
-
-
 def test_messages():
     texts = trips.MESSAGES
     assert trips.message(texts, opened=True, names=["Den"], time="07:15") == (
@@ -282,15 +355,11 @@ def test_messages():
 def test_strings_match_the_code(name):
     strings = json.loads((ROOT / name).read_text())
     assert strings["selector"]["trip_message"]["options"] == trips.MESSAGES
+    assert strings["selector"]["trip_note"]["options"] == trips.NOTES
     step = strings["options"]["step"]["trips"]
-    assert set(step["data"]) == {
-        trips.ENABLED,
-        trips.TARGETS,
-        trips.HOLD,
-        trips.ALWAYS,
-        trips.NEVER,
-        trips.CRITICAL,
-    }
+    assert set(step["data"]) == {trips.ENABLED, trips.TARGETS, trips.HOLD}
+    assert "{note}" in strings["options"]["step"]["trip_circuits"]["description"]
+    assert set(strings["selector"]["trip_mode"]["options"]) == set(trips.MODES)
     assert "trips_unavailable" in strings["options"]["abort"]
     assert strings["entity"]["sensor"]["monitored_circuits"]
     assert "{circuit}" in strings["entity"]["binary_sensor"]["possible_trip"]["name"]

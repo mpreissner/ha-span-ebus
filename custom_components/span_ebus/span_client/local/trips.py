@@ -24,6 +24,12 @@ ALWAYS = "trip_always"
 NEVER = "trip_never"
 CRITICAL = "trip_critical"
 
+# What the options form offers for each circuit.
+MODE_OFF = "off"
+MODE_ON = "on"
+MODE_CRITICAL = "critical"
+MODES = (MODE_OFF, MODE_ON, MODE_CRITICAL)
+
 DEFAULT_HOLD = 10
 MIN_HOLD = 5
 MAX_HOLD = 300
@@ -50,6 +56,7 @@ class Reason(StrEnum):
 
     QUALIFIES = "qualifies"
     ALWAYS = "always"
+    SUGGESTED = "suggested"  # rarely zero but under the floor: the user's call
     OPEN_ALERT = "open_alert"
     LEARNING = "learning"
     IDLE_TOO_LOW = "idle_too_low"
@@ -88,9 +95,11 @@ def qualify(hourly_mins: Sequence[float] | None) -> Verdict:
         return Verdict(Reason.LEARNING)
     ordered = sorted(hourly_mins)
     idle = round(ordered[len(ordered) // 2], 1)
+    often_zero = sum(low < ZERO_W for low in ordered) / len(ordered) > MAX_ZERO_SHARE
     if idle < IDLE_FLOOR_W:
-        return Verdict(Reason.IDLE_TOO_LOW, idle)
-    if sum(low < ZERO_W for low in ordered) / len(ordered) > MAX_ZERO_SHARE:
+        suggest = idle >= ZERO_W and not often_zero
+        return Verdict(Reason.SUGGESTED if suggest else Reason.IDLE_TOO_LOW, idle)
+    if often_zero:
         return Verdict(Reason.OFTEN_ZERO, idle)
     return Verdict(Reason.QUALIFIES, idle)
 
@@ -261,6 +270,18 @@ MESSAGES: dict[str, str] = {
 }
 
 
+# English for the options form's circuit list. strings.json carries the same.
+NOTES: dict[str, str] = {
+    "summary": "Circuits selected for monitoring: {enabled} of {total}.",
+    "unavailable": "Power history couldn't be read, so only your saved settings are preselected.",
+    "suggested": "suggested, idles about {watts} W",
+    "learning": "still learning",
+    "idle_too_low": "idle load too low",
+    "often_zero": "often off",
+    "no_history": "no history",
+}
+
+
 def _critical_data() -> dict[str, Any]:
     """Sound through silent mode. iOS reads `push`; Android reads the rest."""
     return {
@@ -302,8 +323,8 @@ def target_choices(
     return out
 
 
-def circuit_choices(snapshot: Snapshot, saved: Iterable[str]) -> dict[str, str]:
-    """Circuit id -> label for the circuit pickers, in breaker order."""
+def circuit_choices(snapshot: Snapshot) -> dict[str, str]:
+    """Circuit id -> label for the circuit list, in breaker order."""
     circuits = candidates(snapshot)
     ordered = sorted(
         circuits.values(), key=lambda c: (c.spaces[0] if c.spaces else 999, circuit_label(c))
@@ -313,15 +334,99 @@ def circuit_choices(snapshot: Snapshot, saved: Iterable[str]) -> dict[str, str]:
         spaces = "/".join(str(space) for space in circuit.spaces or ())
         label = circuit_label(circuit)
         out[circuit.device_id] = f"{label} ({spaces})" if spaces and circuit.name else label
-    for device_id in saved:
-        out.setdefault(device_id, device_id)
     return out
 
 
+def circuit_modes(
+    circuit_ids: Iterable[str],
+    judged: Mapping[str, Verdict] | None,
+    options: Mapping[str, Any],
+) -> dict[str, str]:
+    """What the form preselects: the saved setting, else what the history says.
+    `judged` is the history's own verdicts, None when it couldn't be read.
+    """
+    out = {}
+    for device_id in circuit_ids:
+        verdict = (judged or {}).get(device_id)
+        if device_id in options.get(NEVER, ()):
+            out[device_id] = MODE_OFF
+        elif device_id in options.get(CRITICAL, ()):
+            out[device_id] = MODE_CRITICAL
+        elif device_id in options.get(ALWAYS, ()) or (
+            verdict is not None and verdict.reason is Reason.QUALIFIES
+        ):
+            out[device_id] = MODE_ON
+        else:
+            out[device_id] = MODE_OFF
+    return out
+
+
+def circuit_fields(
+    texts: Mapping[str, str],
+    names: Mapping[str, str],
+    judged: Mapping[str, Verdict] | None,
+) -> dict[str, str]:
+    """Form field -> circuit id. A field's name is what the form shows, so it is
+    the circuit's label, with why the history wouldn't enable it.
+    """
+    out: dict[str, str] = {}
+    for device_id, name in names.items():
+        verdict = (judged or {}).get(device_id)
+        label = name
+        if verdict is not None and verdict.reason is not Reason.QUALIFIES:
+            watts = "" if verdict.idle_w is None else f"{verdict.idle_w:g}"
+            label = f"{name} — {texts[verdict.reason.value].format(watts=watts)}"
+        field, number = label, 1
+        while field in out:
+            number += 1
+            field = f"{label} #{number}"
+        out[field] = device_id
+    return out
+
+
+def circuits_note(
+    texts: Mapping[str, str],
+    judged: Mapping[str, Verdict] | None,
+    modes: Mapping[str, str],
+) -> str:
+    if judged is None:
+        return texts["unavailable"]
+    enabled = sum(mode != MODE_OFF for mode in modes.values())
+    return texts["summary"].format(enabled=enabled, total=len(modes))
+
+
+def options_from_circuits(
+    options: Mapping[str, Any],
+    chosen: Mapping[str, str],
+    shown: Mapping[str, str],
+    judged: Mapping[str, Verdict] | None,
+) -> dict[str, Any]:
+    """Save the circuit list. Enabled and critical are kept as chosen. Disabled is
+    recorded only where it turns something off, so a circuit the user never changed
+    is still picked up once its history qualifies. Circuits not listed are kept.
+    """
+    always, never, critical = (
+        set(options.get(key, ())) - set(chosen) for key in (ALWAYS, NEVER, CRITICAL)
+    )
+    for device_id, mode in chosen.items():
+        verdict = (judged or {}).get(device_id)
+        if mode != MODE_OFF:
+            always.add(device_id)
+            if mode == MODE_CRITICAL:
+                critical.add(device_id)
+        elif (
+            shown.get(device_id, MODE_OFF) != MODE_OFF
+            or device_id in options.get(NEVER, ())
+            or (verdict is not None and verdict.reason is Reason.QUALIFIES)
+        ):
+            never.add(device_id)
+    return {**options, ALWAYS: sorted(always), NEVER: sorted(never), CRITICAL: sorted(critical)}
+
+
 def options_from_form(options: Mapping[str, Any], user_input: Mapping[str, Any]) -> dict[str, Any]:
+    """Save the monitor's own settings; the circuit lists are left as they are."""
     out = dict(options)
     out[ENABLED] = bool(user_input.get(ENABLED, False))
     out[HOLD] = hold_seconds(user_input)
-    for key in (TARGETS, ALWAYS, NEVER, CRITICAL):
-        out[key] = list(user_input.get(key, []))
+    out[TARGETS] = list(user_input.get(TARGETS, []))
     return out

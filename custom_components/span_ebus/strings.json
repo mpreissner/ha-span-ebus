@@ -272,19 +272,19 @@
       },
       "trips": {
         "title": "Breaker trip monitor",
-        "description": "The panel doesn't report a tripped breaker, so a trip is inferred: a circuit that was drawing power drops to zero and stays there.\n\nCircuits with a steady idle load are monitored, judged on at least a week of history. Others, such as a disposal or dryer, are not: the **Monitored circuits** sensor lists which. A load that switches itself fully off looks like a trip, so set it to never monitor.\n\nThis is a convenience, not a safety device. Saving reloads the panel.",
+        "description": "The panel doesn't report a tripped breaker, so a trip is inferred: a circuit that was drawing power drops to zero and stays there.\n\nWith the monitor on, the next screen lists your circuits.\n\nThis is a convenience, not a safety device.",
         "data": {
           "trip_monitor": "Monitor for breaker trips",
           "trip_targets": "Send alerts to",
-          "trip_hold": "Seconds at zero before alerting",
-          "trip_always": "Always monitor",
-          "trip_never": "Never monitor",
-          "trip_critical": "Critical circuits"
+          "trip_hold": "Seconds at zero before alerting"
         },
         "data_description": {
-          "trip_targets": "With none chosen, only the sensors show a possible trip.",
-          "trip_critical": "A trip on one of these sounds through silent mode on phones picked above as notify.mobile_app_ actions. Other notifiers get a normal message. Choosing a circuit here doesn't make it monitored: use Always monitor for that."
+          "trip_targets": "With none chosen, only the sensors show a possible trip."
         }
+      },
+      "trip_circuits": {
+        "title": "Circuits to monitor",
+        "description": "{note}\n\nCircuits with a steady idle load start as Enabled. Disable any that switch themselves fully off, which would look like a trip. A suggested circuit is a little more likely to raise a false alarm. One you leave Disabled can still be enabled later, if its history comes to show a steady load.\n\nA trip on a Critical circuit sounds through silent mode on phones picked as notify.mobile_app_ actions. Other notifiers get a normal message.\n\nSaving reloads the panel."
       }
     },
     "error": {
@@ -430,6 +430,24 @@
         "trips": "{count} circuits lost their load at {time}: {circuits}.",
         "restored_title": "Circuit restored",
         "restored": "{circuits}: power is back."
+      }
+    },
+    "trip_note": {
+      "options": {
+        "summary": "Circuits selected for monitoring: {enabled} of {total}.",
+        "unavailable": "Power history couldn't be read, so only your saved settings are preselected.",
+        "suggested": "suggested, idles about {watts} W",
+        "learning": "still learning",
+        "idle_too_low": "idle load too low",
+        "often_zero": "often off",
+        "no_history": "no history"
+      }
+    },
+    "trip_mode": {
+      "options": {
+        "off": "Disabled",
+        "on": "Enabled",
+        "critical": "Critical (enabled)"
       }
     }
   },

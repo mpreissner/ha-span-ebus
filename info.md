@@ -22,6 +22,9 @@ the local panel**. Your entities, history and dashboards are kept.
   site's grid, home, solar and battery flows, updated about once a second.
 - Load-shed priority, protected circuits, and battery, solar and EV charger
   devices on local panels.
+- An optional breaker trip monitor for local panels: it infers a trip when a
+  circuit with a steady idle load drops to zero, and can send critical alerts.
+  It is a convenience, not a safety device.
 - An **Analyze leg balance** button that suggests breaker moves to even out the
   two legs.
 - Cloud failover when the local link drops, and backfill of energy gaps from
