@@ -286,28 +286,28 @@ draws some power drops to zero and stays there. It is off until you turn it on.
 The panel doesn't report a tripped breaker (the relay stays closed), so a trip
 is **inferred**:
 
-- A circuit is monitored when its last 90 days of statistics (at least a week)
-  show a steady idle load of 3 W or more. You can force any circuit in or out.
-  The **Monitored circuits** sensor lists what is covered and why the rest
+- After the settings screen, a second screen lists every circuit with
+  **Disabled**, **Enabled** or **Critical (enabled)**. Circuits whose last 90
+  days of statistics (at least a week) show a steady idle load of 3 W or more
+  start as Enabled. The rest start as Disabled and say why; **suggested** ones
+  idle between 1 and 3 W and have rarely read zero. Your saved choices are shown
+  the next time.
+- The **Monitored circuits** sensor lists what is covered and why the rest
   isn't.
-- The options screen shows which circuits are monitored and suggests others for
-  **Always monitor**: ones that idle between 1 and 3 W and have rarely read
-  zero. Nothing is added until you pick it.
 - After 10 seconds at zero (5 to 300), **{circuit} possible trip** turns on and
   the notifiers you picked get a message. It clears after 10 seconds of power.
 - Alerts that open within a few seconds of each other share one message.
-- A trip on a circuit listed under **Critical circuits** sounds through silent
-  mode. This needs the companion app's `notify.mobile_app_…` action picked as a
-  notifier; groups and notify entities send it normally. Allow critical alerts
-  when iOS asks, and check your Do Not Disturb settings on Android. A critical
-  circuit still has to be monitored: add it to **Always monitor** if it isn't.
+- A trip on a **Critical** circuit sounds through silent mode. This needs the
+  companion app's `notify.mobile_app_…` action picked as a notifier; groups and
+  notify entities send it normally. Allow critical alerts when iOS asks, and
+  check your Do Not Disturb settings on Android.
 
 Limitations, and why this is a convenience, **not a safety device**:
 
-- Circuits without a steady idle load, such as a disposal or dryer, aren't
-  covered.
-- A load that switches itself fully off looks like a trip. Set it to never
-  monitor.
+- Circuits without a steady idle load, such as a disposal or dryer, shouldn't
+  be enabled.
+- A load that switches itself fully off looks like a trip. Set it to
+  Disabled.
 - A trip while Home Assistant or the local connection is down isn't detected
   afterwards. Nothing is watched while readings come from the cloud.
 - Alerts need Home Assistant and its notification path to have power and

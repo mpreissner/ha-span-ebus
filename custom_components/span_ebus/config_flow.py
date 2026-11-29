@@ -133,8 +133,8 @@ from .span_client.link import (
 )
 from .span_client.local import commands, discovery, onboard, tls, trips
 from .span_client.local.health import Mode
-from .span_client.local.model import Snapshot
 from .span_client.local.rest import NotFound, SpanLocalError, UnexpectedResponse
+from .transport import SpanTransportManager
 
 if TYPE_CHECKING:
     from homeassistant.helpers.service_info.zeroconf import ZeroconfServiceInfo
@@ -308,18 +308,12 @@ def _controls_schema(form: commands.ControlsForm) -> vol.Schema:
     return vol.Schema(fields)
 
 
-def _trips_schema(
-    hass: HomeAssistant, snapshot: Snapshot, options: Mapping[str, Any]
-) -> vol.Schema:
-    keys = (trips.TARGETS, trips.ALWAYS, trips.NEVER, trips.CRITICAL)
-    saved = {key: list(options.get(key, [])) for key in keys}
+def _trips_schema(hass: HomeAssistant, options: Mapping[str, Any]) -> vol.Schema:
+    saved = {trips.TARGETS: list(options.get(trips.TARGETS, []))}
     targets = trips.target_choices(
         hass.services.async_services_for_domain("notify"),
         {state.entity_id: state.name for state in hass.states.async_all("notify")},
         saved[trips.TARGETS],
-    )
-    circuits = trips.circuit_choices(
-        snapshot, saved[trips.ALWAYS] + saved[trips.NEVER] + saved[trips.CRITICAL]
     )
     return vol.Schema(
         {
@@ -336,9 +330,23 @@ def _trips_schema(
                     mode=NumberSelectorMode.BOX,
                 )
             ),
-            _suggested(trips.ALWAYS, saved): _multi_dropdown(circuits),
-            _suggested(trips.NEVER, saved): _multi_dropdown(circuits),
-            _suggested(trips.CRITICAL, saved): _multi_dropdown(circuits),
+        }
+    )
+
+
+def _trip_circuits_schema(fields: Mapping[str, str], modes: Mapping[str, str]) -> vol.Schema:
+    """A set of radio buttons per circuit. The field name is the label shown."""
+    radios = SelectSelector(
+        SelectSelectorConfig(
+            options=list(trips.MODES),
+            mode=SelectSelectorMode.LIST,
+            translation_key="trip_mode",
+        )
+    )
+    return vol.Schema(
+        {
+            vol.Required(field, default=modes[device_id]): radios
+            for field, device_id in fields.items()
         }
     )
 
@@ -1353,6 +1361,14 @@ class SpanEbusOptionsFlow(_FeedSteps, _LocalRegistration, OptionsFlow):
         self._serials: list[str] = []
         self._account: dict[str, tuple[SiteInfo, PanelInfo]] = {}
         self._breakers: dict[str, str] = {}
+        # Trip monitor: step one's options, and the circuit list as shown
+        # (field -> circuit id, preselected modes, the history's verdicts).
+        self._trips_options: dict[str, Any] = {}
+        self._trip_form: tuple[dict[str, str], dict[str, str], dict[str, trips.Verdict] | None] = (
+            {},
+            {},
+            None,
+        )
 
     def _token_path(self) -> Path:
         return Path(self.hass.config.path(TOKEN_DIR)) / f"{self.config_entry.entry_id}.json"
@@ -1400,26 +1416,63 @@ class SpanEbusOptionsFlow(_FeedSteps, _LocalRegistration, OptionsFlow):
         )
 
     async def async_step_trips(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
-        """The breaker trip monitor and who it tells. Saving reloads the entry."""
+        """The breaker trip monitor and who it tells. The circuits come next."""
         entry = self.config_entry
-        runtime = getattr(entry, "runtime_data", None)
-        transport = runtime.transport if runtime is not None else None
-        if transport is None or transport.snapshot.panel is None:
+        if (transport := self._trips_transport()) is None:
             return self.async_abort(reason="trips_unavailable")
         if user_input is not None:
             options = trips.options_from_form(entry.options, user_input)
-            self.hass.config_entries.async_update_entry(entry, options=options)
-            self.hass.config_entries.async_schedule_reload(entry.entry_id)
-            return self.async_create_entry(data=options)
+            if not options[trips.ENABLED]:
+                return self._save_trips(options)
+            self._trips_options = options
+            return await self._show_trip_circuits(transport)
         return self.async_show_form(
             step_id="trips",
-            data_schema=_trips_schema(self.hass, transport.snapshot, entry.options),
-            description_placeholders={
-                "history": await trip_monitor.async_history_note(
-                    self.hass, transport, entry.options
-                )
-            },
+            data_schema=_trips_schema(self.hass, entry.options),
         )
+
+    async def async_step_trip_circuits(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        """Disabled, enabled or critical for each circuit. Saving reloads the entry."""
+        if (transport := self._trips_transport()) is None:
+            return self.async_abort(reason="trips_unavailable")
+        if user_input is None:
+            return await self._show_trip_circuits(transport)
+        fields, shown, judged = self._trip_form
+        chosen = {
+            device_id: user_input.get(field, shown[device_id])
+            for field, device_id in fields.items()
+        }
+        return self._save_trips(
+            trips.options_from_circuits(self._trips_options, chosen, shown, judged)
+        )
+
+    async def _show_trip_circuits(self, transport: SpanTransportManager) -> ConfigFlowResult:
+        names = trips.circuit_choices(transport.snapshot)
+        judged = await trip_monitor.async_judge(self.hass, transport, list(names))
+        texts = await trip_monitor.async_note_texts(self.hass)
+        fields = trips.circuit_fields(texts, names, judged)
+        modes = trips.circuit_modes(names, judged, self._trips_options)
+        self._trip_form = (fields, modes, judged)
+        return self.async_show_form(
+            step_id="trip_circuits",
+            data_schema=_trip_circuits_schema(fields, modes),
+            description_placeholders={"note": trips.circuits_note(texts, judged, modes)},
+        )
+
+    def _trips_transport(self) -> SpanTransportManager | None:
+        runtime = getattr(self.config_entry, "runtime_data", None)
+        transport = runtime.transport if runtime is not None else None
+        if transport is None or transport.snapshot.panel is None:
+            return None
+        return transport
+
+    def _save_trips(self, options: dict[str, Any]) -> ConfigFlowResult:
+        entry = self.config_entry
+        self.hass.config_entries.async_update_entry(entry, options=options)
+        self.hass.config_entries.async_schedule_reload(entry.entry_id)
+        return self.async_create_entry(data=options)
 
     async def async_step_panels(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
         errors: dict[str, str] = {}
