@@ -55,6 +55,8 @@ One device per panel, updated about once a second:
 - on a local panel, **status sensors** (door, Ethernet, Wi-Fi, power control),
   the shed forecast where published, and **battery, solar, EV charger and
   grid-isolation devices** linked to the panel (untested live);
+- on a local panel, an optional **breaker trip monitor** that alerts you when a
+  circuit loses its load (see [below](#breaker-trip-monitor-local-panels));
 - a diagnostic **Transport** sensor showing `local`, `cloud` or `offline`.
 
 Readings are rounded and written only when they change, to keep the recorder
@@ -292,6 +294,9 @@ is **inferred**:
   start as Enabled. The rest start as Disabled and say why; **suggested** ones
   idle between 1 and 3 W and have rarely read zero. Your saved choices are shown
   the next time.
+- An enabled circuit stays monitored until you disable it, even if its power
+  pattern changes. A circuit that started as Disabled, and that you didn't
+  change, is picked up if its history comes to qualify.
 - The **Monitored circuits** sensor lists what is covered and why the rest
   isn't.
 - After 10 seconds at zero (5 to 300), **{circuit} possible trip** turns on and
@@ -381,11 +386,12 @@ custom_components/span_ebus/
   button.py          entity platforms
   repairs.py, legacy_repair.py   energy-jump and stale-entity repairs
   leg_balance.py, services.py    leg balance and credential rotation
+  trip_monitor.py, trip_entities.py   breaker trip monitor
   logbook.py         logbook lines for control commands
   span_client/       the panel data layer (no Home Assistant imports)
     backend.py       CloudBackend: stream lifecycle, traits, commands
     cloud_*.py       Cognito auth, gRPC, protobuf, Ably SSE, telemetry, history
-    local/           local API: onboarding, TLS, MQTT, Homie, commands
+    local/           local API: onboarding, TLS, MQTT, Homie, commands, trips
     identity.py, link.py, standin.py, legacy.py   cloud-to-local linking
     models.py        normalized panel / node / property / reading types
 tests/               run against span_client, i.e. against what ships
