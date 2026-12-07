@@ -25,9 +25,9 @@ def circuit_number(circuit_id: str) -> int | None:
     return int(found.group(1)) if found else None
 
 
-def split_uid(panel_key: str, unique_id: str) -> tuple[str, str] | None:
-    """(circuit id, row key) of a `{panel_key}_circuit/{id}/{key}` unique id."""
-    prefix = f"{panel_key}_circuit/"
+def split_uid(panel_key: str, unique_id: str, cls: str = "circuit") -> tuple[str, str] | None:
+    """(device id, row key) of a `{panel_key}_{cls}/{id}/{key}` unique id."""
+    prefix = f"{panel_key}_{cls}/"
     if not unique_id.startswith(prefix):
         return None
     circuit_id, sep, key = unique_id[len(prefix) :].partition("/")
@@ -69,12 +69,40 @@ def plan_remap(
     return out
 
 
-def remap_uid(panel_key: str, unique_id: str, remap: Mapping[str, str]) -> str | None:
-    """The unique id with its circuit id swapped, or None if it isn't remapped."""
-    parts = split_uid(panel_key, unique_id)
+def remap_uid(
+    panel_key: str, unique_id: str, remap: Mapping[str, str], cls: str = "circuit"
+) -> str | None:
+    """The unique id with its device id swapped, or None if it isn't remapped."""
+    parts = split_uid(panel_key, unique_id, cls)
     if parts is None or parts[0] not in remap:
         return None
-    return f"{panel_key}_circuit/{remap[parts[0]]}/{parts[1]}"
+    return f"{panel_key}_{cls}/{remap[parts[0]]}/{parts[1]}"
+
+
+_LUGS_SUFFIX = {"up": "UPSTREAM", "dn": "DOWNSTREAM", "down": "DOWNSTREAM"}
+
+
+def plan_lugs_remap(
+    panel_key: str, unique_ids: Iterable[str], live: Mapping[str, str | None]
+) -> dict[str, str]:
+    """Old lugs id (`...-lugs-up`, `...-lugs-dn`) -> the live lugs id of the same
+    direction, when exactly one stale and one live id have it. `live` maps each
+    live lugs id to its direction.
+    """
+    stale: dict[str, list[str]] = {}
+    for uid in unique_ids:
+        parts = split_uid(panel_key, uid, "lugs")
+        if parts is None or parts[0] in live:
+            continue
+        direction = _LUGS_SUFFIX.get(parts[0].rsplit("-", 1)[-1])
+        if direction is not None and parts[0] not in stale.setdefault(direction, []):
+            stale[direction].append(parts[0])
+    out: dict[str, str] = {}
+    for direction, olds in stale.items():
+        news = [lugs_id for lugs_id, found in live.items() if found == direction]
+        if len(olds) == 1 and len(news) == 1:
+            out[olds[0]] = news[0]
+    return out
 
 
 def remap_ids(values: Sequence[Any], remap: Mapping[str, str]) -> list[Any]:

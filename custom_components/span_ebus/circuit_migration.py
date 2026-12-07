@@ -51,12 +51,17 @@ def async_watch(hass: HomeAssistant, entry: ConfigEntry, transport: SpanTranspor
     """Look at each live snapshot for circuits the registry knows by an old id."""
     cancel: CALLBACK_TYPE | None = None
 
-    def pending() -> dict[str, str]:
+    def pending() -> tuple[dict[str, str], dict[str, str]]:
         snapshot = transport.snapshot
         if snapshot.restored or not snapshot.circuits:
-            return {}
-        return circuit_ids.plan_remap(
-            transport.panel_key, _unique_ids(hass, entry), snapshot.circuits
+            return {}, {}
+        uids = _unique_ids(hass, entry)
+        key = transport.panel_key
+        return (
+            circuit_ids.plan_remap(key, uids, snapshot.circuits),
+            circuit_ids.plan_lugs_remap(
+                key, uids, {lid: lugs.direction for lid, lugs in snapshot.lugs.items()}
+            ),
         )
 
     @callback
@@ -69,14 +74,16 @@ def async_watch(hass: HomeAssistant, entry: ConfigEntry, transport: SpanTranspor
     @callback
     def check(_snapshot: object = None) -> None:
         nonlocal cancel
-        if cancel is not None or not pending():
+        if cancel is not None or not any(pending()):
             return
 
         async def run(_now: object) -> None:
             nonlocal cancel
             cancel = None
-            remap = pending()
-            if remap and await async_migrate(hass, entry, transport.panel_key, remap):
+            remap, lugs = pending()
+            if (remap or lugs) and await async_migrate(
+                hass, entry, transport.panel_key, remap, lugs
+            ):
                 hass.config_entries.async_schedule_reload(entry.entry_id)
 
         cancel = async_call_later(hass, SETTLE_SECONDS, run)
@@ -96,15 +103,23 @@ def _unique_ids(hass: HomeAssistant, entry: ConfigEntry) -> list[str]:
 
 
 async def async_migrate(
-    hass: HomeAssistant, entry: ConfigEntry, panel_key: str, remap: dict[str, str]
+    hass: HomeAssistant,
+    entry: ConfigEntry,
+    panel_key: str,
+    remap: dict[str, str],
+    lugs: dict[str, str] | None = None,
 ) -> bool:
-    """Apply `remap` (old circuit id -> new). True if anything changed."""
+    """Apply `remap` (old circuit id -> new) and `lugs` (old lugs id -> new).
+    True if anything changed.
+    """
     registry = er.async_get(hass)
     moved = merged = failed = 0
     for item in list(er.async_entries_for_config_entry(registry, entry.entry_id)):
         if item.platform != DOMAIN:
             continue
         new_uid = circuit_ids.remap_uid(panel_key, item.unique_id, remap)
+        if new_uid is None and lugs:
+            new_uid = circuit_ids.remap_uid(panel_key, item.unique_id, lugs, "lugs")
         if new_uid is None:
             continue
         twin = registry.async_get_entity_id(item.domain, DOMAIN, new_uid)
@@ -124,14 +139,16 @@ async def async_migrate(
         _LOGGER.warning("Could not carry the history of %d entities; will retry", failed)
         return bool(moved)
     devices = _move_devices(hass, entry, panel_key, remap)
+    if lugs:
+        devices += _move_devices(hass, entry, panel_key, lugs, "lugs")
     renamed = _remap_options(hass, entry, remap)
     if failed:
         _LOGGER.warning(
             "Could not carry the history of %d entities; they stay as they were", failed
         )
     _LOGGER.info(
-        "Panel renumbered %d circuits: %d entities moved, %d histories carried, %d devices moved",
-        len(remap),
+        "Panel renumbered %d devices: %d entities moved, %d histories carried, %d devices moved",
+        len(remap) + len(lugs or {}),
         moved,
         merged,
         devices,
@@ -158,13 +175,17 @@ async def _async_carry_history(hass: HomeAssistant, twin_id: str, old_id: str) -
 
 
 def _move_devices(
-    hass: HomeAssistant, entry: ConfigEntry, panel_key: str, remap: dict[str, str]
+    hass: HomeAssistant,
+    entry: ConfigEntry,
+    panel_key: str,
+    remap: dict[str, str],
+    cls: str = model.CIRCUIT_CLASS,
 ) -> int:
     registry = dr.async_get(hass)
     moved = 0
     for old, new in remap.items():
-        old_ident = (DOMAIN, f"{panel_key}_{model.CIRCUIT_CLASS}/{old}")
-        new_ident = (DOMAIN, f"{panel_key}_{model.CIRCUIT_CLASS}/{new}")
+        old_ident = (DOMAIN, f"{panel_key}_{cls}/{old}")
+        new_ident = (DOMAIN, f"{panel_key}_{cls}/{new}")
         device = device_by_identifier(registry, old_ident, entry.entry_id)
         if device is None:
             continue
