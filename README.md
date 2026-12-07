@@ -69,6 +69,19 @@ storage is installed upstream of the panel, it is not your utility import (see
 Circuit entity ids are keyed on SPAN's internal circuit identifier rather than its
 label or panel space, so renaming a circuit in the SPAN app keeps its history.
 
+### When the panel renumbers its nodes
+
+A firmware update or re-provisioning can give the panel new internal ids for its
+circuits and its main-feed (lugs) node (`circuit-4` becomes
+`xc-…-1-16-4`). The integration notices ids it knows by an old name, pairs each
+one with its new id (circuits by circuit number, lugs by direction, and only
+when the match is unique), and moves the existing entities, devices, trip
+options and statistics history onto the new ids. Energy sums continue from where
+the old series ended, so the Energy dashboard keeps its entries. Anything that
+can't be paired unambiguously is left alone. It runs by itself a short while
+after the panel reports its new ids and then reloads the entry; nothing to
+configure.
+
 There is no YAML and no environment variables. Optional settings are under
 **Configure** (see below).
 
