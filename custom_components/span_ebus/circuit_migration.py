@@ -100,7 +100,7 @@ async def async_migrate(
 ) -> bool:
     """Apply `remap` (old circuit id -> new). True if anything changed."""
     registry = er.async_get(hass)
-    moved = merged = 0
+    moved = merged = failed = 0
     for item in list(er.async_entries_for_config_entry(registry, entry.entry_id)):
         if item.platform != DOMAIN:
             continue
@@ -109,13 +109,26 @@ async def async_migrate(
             continue
         twin = registry.async_get_entity_id(item.domain, DOMAIN, new_uid)
         if twin is not None:
-            if await _async_carry_history(hass, twin, item.entity_id):
-                merged += 1
+            try:
+                if await _async_carry_history(hass, twin, item.entity_id):
+                    merged += 1
+            except Exception:  # noqa: BLE001 — leave this one for the next pass
+                failed += 1
+                continue
             registry.async_remove(twin)
         registry.async_update_entity(item.entity_id, new_unique_id=new_uid)
         moved += 1
+    if failed:
+        # Devices and options wait with the entities that stayed: a retry needs
+        # the old ids to pair them again.
+        _LOGGER.warning("Could not carry the history of %d entities; will retry", failed)
+        return bool(moved)
     devices = _move_devices(hass, entry, panel_key, remap)
     renamed = _remap_options(hass, entry, remap)
+    if failed:
+        _LOGGER.warning(
+            "Could not carry the history of %d entities; they stay as they were", failed
+        )
     _LOGGER.info(
         "Panel renumbered %d circuits: %d entities moved, %d histories carried, %d devices moved",
         len(remap),
