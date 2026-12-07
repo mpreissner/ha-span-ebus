@@ -16,6 +16,8 @@ from typing import Any, Literal
 
 from homeassistant.core import HomeAssistant
 
+from .span_client.circuit_ids import Row
+
 RECORDER = "recorder"
 _UNITS = {"energy": "kWh"}
 _MEAN_UNITS = {"power": "W", "electric_current": "A"}
@@ -149,3 +151,80 @@ async def mins(
 def adjust(hass: HomeAssistant, statistic_id: str, start: datetime, kwh: float) -> None:
     """Queue adding `kwh` to the statistic's sum from `start` on. Not idempotent."""
     _instance(hass).async_adjust_statistics(statistic_id, start, kwh, "kWh")
+
+
+_ROW_TYPES = {"state", "sum", "mean", "min", "max", "last_reset"}
+
+
+async def read_rows(hass: HomeAssistant, statistic_id: str) -> list[Row]:
+    """Every stored hourly row of the statistic, oldest first, in its stored units."""
+    from homeassistant.components.recorder.statistics import statistics_during_period
+
+    rows = await _instance(hass).async_add_executor_job(
+        lambda: statistics_during_period(hass, None, None, {statistic_id}, "hour", None, _ROW_TYPES)
+    )
+    out = [
+        Row(
+            _start(row["start"]),
+            row.get("state"),
+            row.get("sum"),
+            row.get("mean"),
+            row.get("min"),
+            row.get("max"),
+            _reset(row.get("last_reset")),
+        )
+        for row in rows.get(statistic_id) or []
+    ]
+    return sorted(out, key=lambda row: row.start)
+
+
+def _reset(value: Any) -> datetime | None:
+    if value is None:
+        return None
+    return _start(value)
+
+
+async def metadata(hass: HomeAssistant, statistic_id: str) -> dict[str, Any] | None:
+    """The statistic's stored metadata (units, has_sum, has_mean), or None."""
+    from homeassistant.components.recorder.statistics import get_metadata
+
+    meta = await _instance(hass).async_add_executor_job(
+        lambda: get_metadata(hass, statistic_ids={statistic_id})
+    )
+    found = meta.get(statistic_id)
+    return dict(found[1]) if found else None
+
+
+def import_rows(
+    hass: HomeAssistant,
+    statistic_id: str,
+    meta: dict[str, Any],
+    rows: Iterable[Row],
+) -> None:
+    """Queue hourly rows into the statistic. A row at a start already stored replaces it."""
+    from homeassistant.components.recorder.models import StatisticData, StatisticMetaData
+    from homeassistant.components.recorder.statistics import async_import_statistics
+
+    metadata_in = StatisticMetaData(
+        has_mean=bool(meta.get("has_mean")),
+        has_sum=bool(meta.get("has_sum")),
+        name=meta.get("name"),
+        source=RECORDER,
+        statistic_id=statistic_id,
+        unit_of_measurement=meta.get("unit_of_measurement"),
+    )
+    data = []
+    for row in rows:
+        item = StatisticData(start=row.start)
+        for key in ("state", "sum", "mean", "min", "max", "last_reset"):
+            value = getattr(row, key)
+            if value is not None:
+                item[key] = value  # type: ignore[literal-required]
+        data.append(item)
+    if data:
+        async_import_statistics(hass, metadata_in, data)
+
+
+def clear(hass: HomeAssistant, statistic_ids: list[str]) -> None:
+    """Queue deleting every row of the statistics."""
+    _instance(hass).async_clear_statistics(statistic_ids)
