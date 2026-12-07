@@ -256,21 +256,22 @@ PRESENTATION: dict[str, Presentation] = {
 def panel_device_info(entry: ConfigEntry, snapshot: Snapshot | None = None) -> DeviceInfo:
     """The panel's device. The Transport sensor passes the same identifiers."""
     serial = entry.data[CONF_LOCAL_SERIAL]
-    info = DeviceInfo(
+    panel = snapshot.panel if snapshot is not None else None
+    extra: dict[str, str] = {}
+    if panel is not None:
+        if panel.model:
+            extra["model"] = panel.model.replace("_", " ")
+        if panel.firmware:
+            extra["sw_version"] = panel.firmware
+        if panel.hardware:
+            extra["hw_version"] = panel.hardware
+    return DeviceInfo(
         identifiers={(DOMAIN, serial)},
         name=entry.title,
         manufacturer=MANUFACTURER,
         serial_number=serial,
+        **extra,
     )
-    panel = snapshot.panel if snapshot is not None else None
-    if panel is not None:
-        if panel.model:
-            info["model"] = panel.model.replace("_", " ")
-        if panel.firmware:
-            info["sw_version"] = panel.firmware
-        if panel.hardware:
-            info["hw_version"] = panel.hardware
-    return info
 
 
 _SUBDEVICE_NAMES = {"bess": "Battery", "pv": "Solar", "evse": "EV charger", "mid": "MID"}
@@ -291,20 +292,22 @@ def device_info_for(
         name = f"{entry.title} {_SUBDEVICE_NAMES.get(ref.kind, ref.kind)}"
         if ref.name_hint:
             name = f"{name} ({ref.name_hint})"
-    info = DeviceInfo(
+    extra = {
+        key: value
+        for key, value in (
+            ("manufacturer", ref.manufacturer),
+            ("model", ref.model),
+            ("sw_version", ref.sw_version),
+            ("hw_version", ref.hw_version),
+        )
+        if value
+    }
+    return DeviceInfo(
         identifiers={(DOMAIN, identifier)},
         name=name,
         via_device=(DOMAIN, entry.data[CONF_LOCAL_SERIAL]),
+        **extra,
     )
-    for key, value in (
-        ("manufacturer", ref.manufacturer),
-        ("model", ref.model),
-        ("sw_version", ref.sw_version),
-        ("hw_version", ref.hw_version),
-    ):
-        if value:
-            info[key] = value
-    return info
 
 
 @callback
