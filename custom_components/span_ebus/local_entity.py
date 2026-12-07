@@ -322,12 +322,15 @@ def async_track_panel_device(
         panel = snapshot.panel
         if panel is None:
             return
-        info = panel_device_info(entry, snapshot)
-        current = (info.get("model"), info.get("sw_version"), info.get("hw_version"))
+        current = (
+            panel.model.replace("_", " ") if panel.model else None,
+            panel.firmware or None,
+            panel.hardware or None,
+        )
         if current == last:
             return
         registry = dr.async_get(hass)
-        (identifier,) = info["identifiers"]
+        identifier = (DOMAIN, entry.data[CONF_LOCAL_SERIAL])
         device = device_by_identifier(registry, identifier, entry.entry_id)
         if device is None:  # created by the first entity; caught on a later snapshot
             return
