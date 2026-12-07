@@ -17,7 +17,7 @@ from homeassistant.helpers import issue_registry as ir
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers.typing import ConfigType
 
-from . import backfill, energy_step, legacy_repair, trip_monitor
+from . import backfill, circuit_migration, energy_step, legacy_repair, trip_monitor
 from .const import (
     CLOUD_DATA_KEYS,
     CLOUD_OPTION_KEYS,
@@ -216,6 +216,8 @@ async def async_setup_entry(hass: HomeAssistant, entry: SpanConfigEntry) -> bool
             build_cloud=build_cloud if CONF_TOKENS in entry.data else None,
         )
         await runtime.transport.async_start()
+        # A panel that renumbers its circuits keeps its entities, and their history.
+        circuit_migration.async_watch(hass, entry, runtime.transport)
         # After a cloud entry got its panel: watch for the first local energy
         # readings, which the entities write as soon as the platforms add them.
         runtime.energy_step = EnergyStepTracker(hass, entry)
