@@ -153,6 +153,7 @@ def adjust(hass: HomeAssistant, statistic_id: str, start: datetime, kwh: float) 
     _instance(hass).async_adjust_statistics(statistic_id, start, kwh, "kWh")
 
 
+_EPOCH = datetime.fromtimestamp(0, UTC)
 _ROW_TYPES = {"state", "sum", "mean", "min", "max", "last_reset"}
 
 
@@ -161,7 +162,9 @@ async def read_rows(hass: HomeAssistant, statistic_id: str) -> list[Row]:
     from homeassistant.components.recorder.statistics import statistics_during_period
 
     rows = await _instance(hass).async_add_executor_job(
-        lambda: statistics_during_period(hass, None, None, {statistic_id}, "hour", None, _ROW_TYPES)
+        lambda: statistics_during_period(
+            hass, _EPOCH, None, {statistic_id}, "hour", None, _ROW_TYPES
+        )
     )
     out = [
         Row(
