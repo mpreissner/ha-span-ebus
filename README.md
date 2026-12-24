@@ -283,7 +283,10 @@ chooses how Home Assistant reaches a panel added over its local API:
   - **Failover:** if the local link is down for a minute (or silent for two),
     readings switch to the cloud, and switch back after five minutes of a
     healthy local link. Controls are unavailable while on the cloud, and a
-    repair appears if it stays on the cloud for over an hour.
+    repair appears if it stays on the cloud for over an hour. Cloud energy totals
+    that carry on from a local or held value start counting at the first cloud
+    energy reading, about a minute after the switch, so history from before it is
+    not counted again.
   - **Backfill:** gaps of five minutes or more in the home, solar and battery
     energy totals, from the last 7 days (such as after a Home Assistant restart),
     are filled from the cloud's history. This works on single-panel sites;
