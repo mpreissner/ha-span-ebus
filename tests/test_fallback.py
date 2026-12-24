@@ -5,11 +5,13 @@ from __future__ import annotations
 import itertools
 
 import pytest
+from energy import EnergyLedger
 from span_client.fallback import FALLBACK_KEYS, RegisterContinuation, resolve
 from span_client.link import DOWNSTREAM, UPSTREAM, PanelLink
 from span_client.local.model import NO_FALLBACK, Scope
-from span_client.models import Reading
+from span_client.models import EnergySample, Reading
 from span_client.overhead import FEEDTHROUGH_SIGN
+from span_client.standin import HeldTotal
 
 CIRCUIT = "c-0001"
 
@@ -301,3 +303,34 @@ def test_show_on_local_is_local():
     cont = RegisterContinuation()
     assert _step(cont, 100.0, transport="local") == 100.0
     assert _step(cont, None, transport="local") is None
+
+
+def test_catch_up_after_a_restart_is_not_counted():
+    """The ledger is days behind at cloud start; its first poll makes that up."""
+    hour = 3_600_000
+    ledger = EnergyLedger()
+    ledger.load({"site/grid": {"total": 500.0, "start": 0, "end": hour, "counted": 1.0}})
+    cont, held = RegisterContinuation(), HeldTotal(50.0)
+    cont.local(100.0)
+    cont.cloud_started()
+
+    def read() -> tuple[float, float]:
+        total = ledger.total("site/grid") if ledger.is_current else None
+        held.sample(total)
+        return cont.cloud(total), held.total
+
+    def poll(index: int, kwh: float) -> None:
+        start = index * hour
+        ledger.apply([EnergySample("site/grid", start, start + hour, kwh)])
+
+    assert read() == pytest.approx((100.0, 50.0))
+    poll(1, 242.0)
+    assert read() == pytest.approx((100.0, 50.0))
+    poll(2, 3.0)
+    assert read() == pytest.approx((103.0, 53.0))
+
+
+def test_an_empty_poll_leaves_the_ledger_behind():
+    ledger = EnergyLedger()
+    ledger.apply([])
+    assert not ledger.is_current

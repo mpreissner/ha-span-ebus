@@ -548,15 +548,27 @@ class SpanTransportManager:
             data.update(panel.data or {})
         return data
 
-    def _cloud_energy(self, key: str) -> float | None:
+    def _energy_source(self, key: str) -> SpanCloudCoordinator | None:
+        """The coordinator whose ledger has `key`, the linked panel's first."""
         panel = self._panel_coordinator()
         ordered = [panel] if panel is not None else []
         ordered += [c for c in self._cloud or () if c is not panel]
-        for coordinator in ordered:
-            total = coordinator.energy_total(key)
-            if total is not None:
-                return total
-        return None
+        return next((c for c in ordered if c.energy_total(key) is not None), None)
+
+    def _cloud_energy(self, key: str) -> float | None:
+        source = self._energy_source(key)
+        return None if source is None else source.energy_total(key)
+
+    def _current_cloud_energy(self, key: str) -> float | None:
+        """`_cloud_energy` for those that count its growth.
+
+        None until that ledger has made up the gap since it last polled: the
+        catch-up is not energy used during this spell on the cloud.
+        """
+        source = self._energy_source(key)
+        if source is None or not source.energy_is_current:
+            return None
+        return source.energy_total(key)
 
     def _cloud_live(self) -> bool:
         return self._fallback_ready() and any(c.stream_is_live for c in self._cloud or ())
@@ -573,10 +585,13 @@ class SpanTransportManager:
         return None if reading is None else getattr(reading, "value", None)
 
     def cloud_energy(self, key: str) -> float | None:
-        """The cloud ledger's total for `key` while the cloud is shown, else None."""
+        """The cloud ledger's total for `key` while the cloud is shown, else None.
+
+        Also None until the ledger has caught up (see `_current_cloud_energy`).
+        """
         if not self._fallback_ready():
             return None
-        return self._cloud_energy(key)
+        return self._current_cloud_energy(key)
 
     def fallback_value(self, scope: model.Scope, device_id: str, key: str) -> Any:
         """The cloud's reading for a local entity while on the fallback, in the
@@ -625,7 +640,7 @@ class SpanTransportManager:
             value,
             local=self.shown is Transport.LOCAL,
             cloud_counting=counting,
-            total=self._cloud_energy("site/grid") if counting else None,
+            total=self._current_cloud_energy("site/grid") if counting else None,
         )
         return local_value if shown is None else shown
 
