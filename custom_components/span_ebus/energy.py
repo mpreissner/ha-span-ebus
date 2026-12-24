@@ -74,6 +74,9 @@ class EnergyLedger:
         # Keys whose total came from storage, and keys already adopted this run.
         # Both are closed to `adopt`, which may only ever seed a total.
         self._sealed: set[str] = set()
+        # Whether a batch has been applied since the last load. Until then the
+        # totals stand where the previous run stopped polling.
+        self._current = False
 
     # --- reading -----------------------------------------------------------
 
@@ -81,6 +84,16 @@ class EnergyLedger:
         """The running total for `key`, or None if it has never been seen."""
         entry = self._entries.get(key)
         return None if entry is None else entry.total_kwh
+
+    @property
+    def is_current(self) -> bool:
+        """False from a load until the first batch: the totals may be behind.
+
+        That batch makes up the whole gap at once. Anything that counts the
+        ledger's growth must not take its starting mark before it, or the gap
+        is counted as new energy.
+        """
+        return self._current
 
     @property
     def covered_through_ms(self) -> int:
@@ -125,6 +138,9 @@ class EnergyLedger:
         grouped: dict[str, list[EnergySample]] = {}
         for sample in samples:
             grouped.setdefault(sample.key, []).append(sample)
+
+        if grouped:
+            self._current = True
 
         changed = False
         for key, group in grouped.items():
@@ -185,6 +201,7 @@ class EnergyLedger:
         authoritative one, and an entity restoring its pre-measurement value
         must not overwrite it.
         """
+        self._current = False
         if not stored:
             return
         for key, raw in stored.items():

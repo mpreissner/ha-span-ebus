@@ -935,6 +935,9 @@ the panel register count from different origins, so the cloud total is never sho
 is added on top of the last local value:
 - **LOCAL:** shown = the local register. The continuation remembers `local_last` and the highest
   value shown, `high`.
+- **Catch-up:** the cloud stops polling on LOCAL, so its first poll after a start adds the whole gap
+  to the ledger at once. Until that poll the cloud total reads as absent (`EnergyLedger.is_current`),
+  so the mark is taken after it. The fallback-only totals (`standin.HeldTotal`) follow the same rule.
 - **Cloud start:** the cloud mark is unset. The first cloud reading only sets it (the `adopt`
   semantics of §5.3) and adds nothing.
 - **CLOUD:** shown = `local_last + max(0, cloud − mark)`. If the cloud value goes backwards (a ledger

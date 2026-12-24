@@ -388,6 +388,11 @@ class SpanCloudCoordinator(DataUpdateCoordinator[dict[str, Reading]]):
         """The running kWh for a power property, or None if never metered."""
         return self._ledger.total(key)
 
+    @property
+    def energy_is_current(self) -> bool:
+        """True once a poll since the last start has made up the gap."""
+        return self._ledger.is_current
+
     @callback
     def async_add_energy_listener(self, listener: Callable[[], None]) -> Callable[[], None]:
         """Subscribe to energy updates. Returns the unsubscribe callable."""
